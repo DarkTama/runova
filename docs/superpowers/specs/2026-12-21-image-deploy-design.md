@@ -49,7 +49,9 @@ Untuk image yang butuh root, dipilih **"tingkat A"**: diakali tanpa melonggarkan
 
 - `artifact.KindImage = "image"`. Bahasa/logo di panel: logo Docker.
 - Runtime baru `image` di setelan server (`settings.Runtimes`), **bawaan mati**. Admin menyalakannya di halaman Server seperti runtime lain. *(usulan: semua pengguna boleh memakai bila runtime menyala, tanpa izin per pengguna.)*
-- **Allowlist di server**: `RUNOVA_IMAGES` di `runova.env`, daftar pola dipisah koma, misalnya `ghcr.io/kantor/*,ghcr.io/darktama/nineguard`. `*` cocok dengan apa pun kecuali `/`; pola tanpa tag cocok dengan semua tag. Diatur dengan `sudo runova panel set --images '<pola>'` (dan `--images ""` untuk mengosongkan). Panel hanya menampilkannya (halaman Server, wizard). Kosong = deploy image ditolak walau runtime menyala. Referensi dinormalisasi sebelum dicocokkan (`nginx` → `docker.io/library/nginx:latest`).
+- **Allowlist di server**: daftar pola, misalnya `ghcr.io/kantor/*` dan `ghcr.io/darktama/nineguard`. `*` cocok dengan apa pun kecuali `/`; pola tanpa tag cocok dengan semua tag. Disimpan sebagai setelan di database (`images_allowlist`) seperti setelan lain yang ditulis `runova panel set`, dan **hanya** bisa diubah lewat `sudo runova panel set --images '<pola>,<pola>'` (`--images ""` mengosongkan; berlaku tanpa restart). `PUT /api/settings` mengabaikan field ini, dan ada tes yang membuktikannya. Panel hanya menampilkannya (halaman Server, wizard). Kosong = deploy image ditolak walau runtime menyala. Referensi dinormalisasi sebelum dicocokkan (`nginx` → `docker.io/library/nginx:latest`).
+- `image_max_mb` (bawaan 2048) adalah setelan admin biasa yang bisa diubah di halaman Server, seperti `upload_limit_mb`.
+- **Dicek ulang setiap kali**: allowlist dan runtime `image` diperiksa saat periksa image, deploy, versi baru, deploy ulang, dan rollback. App yang sudah jalan tidak dihentikan bila polanya dihapus, tetapi tidak bisa di-deploy ulang atau di-rollback sampai polanya kembali.
 
 ### 2. Alur memeriksa image (pengganti langkah Unggah)
 
@@ -59,15 +61,16 @@ Langkah 1 wizard deploy punya dua pilihan: **Unggah file** (seperti sekarang) at
 
 1. Normalisasi referensi; tolak bila tidak cocok allowlist ("Image ini tidak diizinkan di server ini. Yang diizinkan: …").
 2. `GET /distribution/{name}/json` (dengan `X-Registry-Auth` bila ada kredensial). Platform harus memuat `linux/amd64`; kalau tidak, tolak dengan daftar platform yang tersedia. Digest dicatat.
-3. Pull `name@digest` dengan `platform=linux/amd64`. Progress stream dibaca; jumlah `progressDetail.total` dari layer berbeda yang melewati `image_max_mb` (setelan server, bawaan 2048) membatalkan pull dengan pesan ukuran. Pull memakai context permintaan yang dibatasi waktu (bawaan 10 menit) dan melaporkan progres ke panel (cara pelaporan: lihat Diserahkan ke pembuat).
+3. Pull `name@digest` dengan `platform=linux/amd64`. Digest yang dikunci adalah digest dari `/distribution` (bisa index multi-platform); **image selalu dirujuk sebagai `repo@digest`**, tidak pernah sebagai digest saja, supaya jalan di image store klasik maupun containerd. Progress stream dibaca; jumlah `progressDetail.total` (ukuran terkompresi) dari layer berbeda yang melewati `image_max_mb` membatalkan pull dengan pesan ukuran. Pull memakai context permintaan yang dibatasi waktu (bawaan 10 menit) dan melaporkan progres ke panel (cara pelaporan: lihat Diserahkan ke pembuat).
 4. `GET /images/{digest}/json`, lalu bangun `Report`:
    - `Kind=image`, `ImageRef` (yang diketik, dinormalisasi), `Digest`, `Size`.
    - `Port`: port TCP terkecil dari `ExposedPorts`; tidak ada → 8080, sumber "bawaan".
-   - `Env`: nama dari `Config.Env` sebagai baris env, **tanpa nilai** (nilai bawaan image tetap berlaku bila pengguna tidak mengisi). Nama berisi `PASSWORD|SECRET|TOKEN|KEY` ditandai rahasia, sama dengan aturan `.env.example`.
-   - `Folders`: setiap `Config.Volumes` selain `/data` menjadi folder terdeteksi (dicentang di review), lewat aturan folder tersimpan biasa.
+   - `Env`: nama dari `Config.Env` sebagai baris env. Nama berisi `PASSWORD|SECRET|TOKEN|KEY` ditandai rahasia, sama dengan aturan `.env.example`. Nilai bawaan image ditampilkan sebagai placeholder untuk nama yang bukan rahasia; untuk rahasia tidak ditampilkan. **Untuk app image, baris env yang kosong berarti "tidak diatur"**: `ContainerSpec` melewatinya sehingga nilai bawaan image tetap berlaku (sekarang baris kosong hanya dilewati bila database mengisinya). Akibatnya variabel tidak bisa diset ke string kosong; itu diterima.
+   - `Folders`: setiap `Config.Volumes` selain `/data` (dan di bawahnya) **wajib** menjadi folder tersimpan, tidak bisa dihapus centangnya. Alasannya: VOLUME tanpa bind mount membuat volume anonim yang bisa ditulis walau rootfs read-only, berada di luar kuota disk, dan terhapus setiap deploy (`RemoveContainer` memakai `v=1`). Bila path VOLUME ditolak aturan folder, image ditolak dengan pesan yang menyebut path-nya.
    - `Entrypoint`, `Cmd`, `User`, `WorkingDir` image ditampilkan di review supaya pengguna tahu apa yang akan dijalankan.
    - Peringatan (bukan penolakan) bila `User` kosong/`root`/`0`: "Image ini disiapkan untuk berjalan sebagai root. Runova menjalankannya sebagai user biasa; bila gagal, isi perintah start atau folder tersimpan."
 5. Hasil disimpan sebagai **unggahan berjenis image** di tabel `uploads` yang sudah ada, tanpa file *(usulan: agar `POST /api/apps` dan `POST /api/apps/{id}/versions` tetap menerima `upload_id` tanpa perubahan bentuk)*. Respons sama bentuknya dengan `POST /api/uploads`.
+6. **Pull yang tidak jadi di-deploy**: tiap pengguna hanya boleh punya **satu** unggahan image yang belum dipakai; periksa image baru menggantikan yang lama. Saat unggahan image dihapus, kedaluwarsa (TTL 24 jam yang sudah ada), atau diganti, image-nya dihapus (`DELETE /images/repo@digest` tanpa force) bila tidak dipakai deployment atau container mana pun.
 
 ### 3. Data
 
@@ -90,19 +93,19 @@ Migrasi `0007_image_apps.sql`:
 | `User` | `100000+id` | sama |
 | `ReadOnly`, tmpfs `/tmp`, memori, cap-drop, no-new-privileges | ada | sama |
 | Env Runova | `PORT`, `RUNOVA_DATA_DIR`, `HOME=/tmp` (+`SERVER_PORT` JAR) | `PORT`, `RUNOVA_DATA_DIR`, `HOME=/tmp` |
-| Sysctl | — | `net.ipv4.ip_unprivileged_port_start=0` |
 
-- `docker.ContainerSpec` mendapat field `Entrypoint []string` dan `Sysctls map[string]string`. `checkSpec` tidak berubah.
-- Sysctl itu membuat image yang listen di port < 1024 (misalnya 80) jalan tanpa capability. Port internal app tetap dari report/pengguna.
+- `docker.ContainerSpec` mendapat field `Entrypoint []string`. `checkSpec` tidak berubah.
+- **Port < 1024 tanpa capability**: Docker sejak 20.10 sudah memasang `net.ipv4.ip_unprivileged_port_start=0` untuk container yang tidak memakai jaringan host, jadi tidak ada field sysctl baru. Sebuah tes integrasi membuktikan app non-root bisa listen di port 80 pada versi Docker target; bila tes itu gagal, sysctl ditambahkan eksplisit. Port internal app tetap dari report/pengguna.
 - Perintah start di panel diketik satu baris dan dipecah seperti kata shell: spasi memisah, kutip tunggal/ganda mengelompokkan, tanpa ekspansi variabel. Butuh shell → tulis `sh -c '...'`.
 - Health check: TCP seperti sekarang, batas waktu app image 120 detik *(usulan; runtime image tidak diketahui)*.
-- Pull saat deploy (langkah `stepImage`): bila digest sudah ada di server, lewati; bila tidak (rollback ke versi yang image-nya sudah dihapus), pull `repo@digest` dengan kredensial pemilik app.
+- Pull saat deploy (langkah `stepImage`): cek allowlist dulu, lalu bila `repo@digest` sudah ada di server, lewati; bila tidak (rollback ke versi yang image-nya sudah dihapus), pull dengan kredensial app. Image yang sudah ada di server boleh dipakai lagi walau kredensialnya sudah dihapus atau dicabut: token melindungi registry, bukan server.
 
 ### 5. Folder tersimpan untuk app image
 
 `internal/folders` menolak `/app` dan induknya karena di sana artefak di-mount. Untuk app image **tidak ada artefak**, jadi:
 - `/app` (persis) tetap ditolak (terlalu luas, biasanya berisi kode image), tetapi **path di bawahnya diizinkan** (`/app/data`). Larangan lain tetap.
 - Contoh 9router: folder tersimpan `/app/data` → workspace `9router/data`.
+- **Path relatif ditolak untuk app image.** Untuk app artefak, path relatif berarti "di folder kerja" karena folder kerjanya `/data`; app image memakai `WorkingDir` image (9router: `/app`), jadi path relatif akan menyesatkan. App image wajib menulis path absolut; `/data/...` tetap tersedia sebagai workspace.
 - Aturan baru ini dipilih berdasarkan `Kind` app; app artefak tidak berubah.
 
 ### 6. Kredensial registry
@@ -115,7 +118,7 @@ Migrasi `0007_image_apps.sql`:
 ### 7. Rollback dan disk
 
 - Setiap deployment terkunci ke digest, jadi rollback memakai image yang persis sama.
-- Image disimpan untuk **3 deployment terakhir** per app *(usulan)*. Saat `prune`, image milik deployment yang lebih lama dihapus (`DELETE /images/{digest}` tanpa force) bila tidak dipakai deployment lain yang disimpan atau container mana pun; gagal hapus = diam (log debug). Rollback ke versi lebih lama memicu pull ulang berdasarkan digest; bila registry tidak lagi menyimpannya, deploy gagal dengan pesan jelas.
+- Image disimpan untuk **3 deployment terakhir** per app *(usulan)*. Saat `prune`, image milik deployment yang lebih lama dihapus (`DELETE /images/repo@digest` tanpa force) bila tidak dipakai deployment lain yang disimpan atau container mana pun; gagal hapus = diam (log debug). Rollback ke versi lebih lama memicu pull ulang berdasarkan digest; bila registry tidak lagi menyimpannya, deploy gagal dengan pesan jelas.
 - Ukuran image **tidak** dihitung ke kuota disk pengguna (layer dipakai bersama); batasnya `image_max_mb` per image di tingkat server. Halaman Server menampilkan total ukuran image app.
 
 ### 8. Diagnosis kegagalan
@@ -142,9 +145,9 @@ Tombol terminal aktif untuk app image. Bila `exec /bin/sh` gagal (image tanpa sh
 
 ## Pengujian
 
-- **Go unit:** normalisasi referensi dan pencocokan allowlist (tabel); pemecah perintah start; `ContainerSpec` app image (tanpa bind artefak, Entrypoint/Cmd, WorkingDir, sysctl, user non-root); aturan folder `/app/...` per kind; pembatas ukuran dari progress stream palsu; pencocokan pola diagnosis; kredensial terenkripsi dan tidak bocor di JSON.
+- **Go unit:** normalisasi referensi dan pencocokan allowlist (tabel); pemecah perintah start; `ContainerSpec` app image (tanpa bind artefak, Entrypoint/Cmd, WorkingDir, user non-root); aturan folder `/app/...` dan path relatif per kind; env kosong app image tidak menimpa bawaan; `PUT /api/settings` tidak bisa mengubah allowlist; pembatas ukuran dari progress stream palsu; pencocokan pola diagnosis; kredensial terenkripsi dan tidak bocor di JSON.
 - **Fake engine** (`internal/docker/dockertest`): `Distribution`, `PullImage` dengan auth/platform/batas, `InspectImage`, `RemoveImage`.
-- **Integrasi/e2e** dengan Docker nyata dan `registry:2` lokal (dengan htpasswd untuk kasus privat): deploy, deploy ulang tanpa jeda, versi baru, rollback ke digest lama (termasuk setelah image-nya dihapus → pull ulang), penolakan di luar allowlist, image arm64-saja ditolak, image melewati batas ukuran ditolak, image yang butuh root gagal dengan diagnosis lalu berhasil setelah perintah start diisi.
+- **Integrasi/e2e** dengan Docker nyata dan `registry:2` lokal (dengan htpasswd untuk kasus privat): deploy, deploy ulang tanpa jeda, versi baru, rollback ke digest lama (termasuk setelah image-nya dihapus → pull ulang), penolakan di luar allowlist, image arm64-saja ditolak, image melewati batas ukuran ditolak, image yang butuh root gagal dengan diagnosis lalu berhasil setelah perintah start diisi, app non-root listen di port 80, VOLUME image menjadi folder tersimpan, unggahan image yang kedaluwarsa menghapus image-nya.
 - **Penerimaan manual** di server Ubuntu 26.04: `nineguard` dan `9router` (tabel di atas) jalan, dapat domain HTTPS, dan bertahan restart.
 - **Panel:** smoke test pola `web/test/smoke-deploy.mjs` untuk pilihan Image, review, dan perintah start.
 
