@@ -319,13 +319,13 @@
 - Create: `test/e2e/image.sh`, `test/fixtures/image-app/Dockerfile` (app kecil non-root yang menulis ke `/data` dan listen di `$PORT`), `test/fixtures/image-root/Dockerfile` (entrypoint `su-exec` seperti 9router), `docs/examples/Dockerfile.runova`, `docs/examples/github-actions-image.yml`
 - Modify: `test/e2e/run.sh`, `test/e2e/stack.sh` (registry `registry:2` dengan htpasswd), `docs/spec.md` §4–§5, `docs/architecture.md` (tabel "What can run") dan versi `.id.md`, `README.md`, `README.id.md`, `CHANGELOG.md`, `CHANGELOG.id.md`
 
-- [ ] **Step 1: Write** `test/e2e/image.sh` yang mem-push kedua fixture ke registry lokal, lalu lewat API:
+- [x] **Step 1: Write** `test/e2e/image.sh` yang mem-push kedua fixture ke registry lokal, lalu lewat API:
   - deploy `image-app`, deploy ulang tanpa jeda, versi baru (tag 2), rollback ke tag 1 setelah image-nya dihapus (memaksa pull ulang dengan digest)
   - image di luar allowlist ditolak; image arm64-saja (`--platform linux/arm64` saat push) ditolak; batas `image_max_mb` kecil menolak image
   - `image-root` gagal dengan diagnosis root, lalu sehat setelah Perintah start diisi
   - registry privat: tanpa kredensial ditolak, dengan kredensial berhasil
 - [ ] **Step 2: Run** `test/e2e/stack.sh up && test/e2e/run.sh && test/e2e/stack.sh down` → semua lulus
-- [ ] **Step 3: Write** dokumen dan contoh. Contoh Dockerfile: multi-stage, `USER 10001`, data di `/data`, membaca `PORT`. Workflow: build dan push ke `ghcr.io/${{ github.repository }}` pada push ke `main`. Entri CHANGELOG dua bahasa di "Unreleased".
+- [x] **Step 3: Write** dokumen dan contoh. Contoh Dockerfile: multi-stage, `USER 10001`, data di `/data`, membaca `PORT`. Workflow: build dan push ke `ghcr.io/${{ github.repository }}` pada push ke `main`. Entri CHANGELOG dua bahasa di "Unreleased".
 - [ ] **Step 4: Run** `go test ./... && go vet ./... && gofmt -l . && bats test/changelog.bats` → lulus, `gofmt` tanpa output
 - [ ] **Step 5: Manual acceptance** di server Ubuntu 26.04: `nineguard` dan `9router` (spec, tabel Tes penerimaan) jalan, mendapat domain HTTPS, dan bertahan `systemctl restart runova` serta reboot. Catat hasilnya di deskripsi PR.
-- [ ] **Step 6: Commit** `test(e2e): image deploys against a local registry; docs and examples`
+- [x] **Step 6: Commit** `test(e2e): image deploys against a local registry; docs and examples`
