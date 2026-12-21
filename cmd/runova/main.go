@@ -43,6 +43,9 @@ const usage = `Usage: runova <command>
   panel set --trusted-proxy <ip/cidr>
                                  trust X-Forwarded-For from a proxy in front of Runova, such as nginx
                                  (repeat for several; "" clears; may be combined with the other options)
+  panel set --images <pattern>[,<pattern>...]
+                                 image patterns users may deploy, such as ghcr.io/acme/*
+                                 ("" clears; may be combined with the other options)
 `
 
 // version is set at build time with -ldflags "-X main.version=<versi>".

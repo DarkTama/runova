@@ -4,6 +4,11 @@ All notable changes to Runova. Versions follow [semantic versioning](https://sem
 
 Upgrade any server with `sudo runova update` (servers on 0.2.0 or older: run the `curl … get.sh | sudo bash` command once). Database schema changes are migrated automatically after a backup (`runova.db.bak-v<N>-*`); `sudo runova rollback` returns to the previous version and its database.
 
+## [Unreleased]
+
+### Added
+- **Settings for deploying Docker images.** New `image` runtime (off by default), `image_max_mb` (default 2048, 1–20000) and an image allowlist (`images_allowlist`, up to 20 patterns). The allowlist can only be changed on the server with `runova panel set --images 'ghcr.io/acme/*,ghcr.io/acme/app'` (`""` clears it); `PUT /api/settings` keeps the stored list.
+
 ## [0.3.15] - 2026-11-18
 
 ### Added

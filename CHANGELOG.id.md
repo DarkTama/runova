@@ -4,6 +4,11 @@ Semua perubahan penting Runova. Versi mengikuti [semantic versioning](https://se
 
 Perbarui server dengan `sudo runova update` (server 0.2.0 atau lebih lama: jalankan perintah `curl … get.sh | sudo bash` sekali). Perubahan skema database dimigrasikan otomatis setelah cadangan (`runova.db.bak-v<N>-*`); `sudo runova rollback` kembali ke versi sebelumnya beserta database-nya.
 
+## [Belum dirilis]
+
+### Ditambahkan
+- **Setelan untuk deploy Docker image.** Runtime `image` baru (mati secara bawaan), `image_max_mb` (bawaan 2048, 1–20000), dan allowlist image (`images_allowlist`, maksimal 20 pola). Allowlist hanya bisa diubah di server lewat `runova panel set --images 'ghcr.io/acme/*,ghcr.io/acme/app'` (`""` mengosongkan); `PUT /api/settings` mempertahankan daftar yang tersimpan.
+
 ## [0.3.15] - 2026-11-18
 
 ### Ditambahkan

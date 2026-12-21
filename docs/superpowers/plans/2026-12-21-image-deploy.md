@@ -78,15 +78,15 @@
   - `RuntimeIDs` mendapat `"image"`; `defaultSettings` mengisi `Runtimes["image"]=false`, `ImageMaxMB=2048`, `ImagesAllowlist=[]string{}`
   - `const MaxImagePatterns = 20`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `TestDefaultSettingsImage`: `Runtimes["image"] == false`, `ImageMaxMB == 2048`
   - `TestValidateImageSettings`: `ImageMaxMB` 0 dan 20001 ditolak; pola tidak valid ditolak; 21 pola ditolak
   - `TestPutSettingsKeepsAllowlist` (api): simpan allowlist `["ghcr.io/kantor/*"]` lewat store, kirim `PUT /api/settings` dengan `images_allowlist: ["*/*"]` → yang tersimpan tetap `["ghcr.io/kantor/*"]`; `image_max_mb` yang dikirim tersimpan
   - Tes CLI: `panel set --images 'ghcr.io/a/*,ghcr.io/b/c'` menyimpan dua pola; `--images ""` mengosongkan; pola tidak valid keluar 1 tanpa menyimpan
-- [ ] **Step 2: Run** `go test ./internal/store/ ./internal/api/ ./cmd/runova/` → FAIL
-- [ ] **Step 3: Implement** field, default, dan validasi (`ImageMaxMB` 1–20000). Di `putSettings`, sebelum `Validate`, salin `was.ImagesAllowlist` ke `v` (pindahkan pembacaan `was` ke atas). Di `panel.go`, flag `--images` memecah koma, trim, membuang yang kosong, lalu menyimpan lewat `SetSettings` seperti `--trusted-proxy`.
-- [ ] **Step 4: Run** tes yang sama → PASS
-- [ ] **Step 5: Commit** `feat(settings): image runtime, image size limit and a CLI-only allowlist`
+- [x] **Step 2: Run** `go test ./internal/store/ ./internal/api/ ./cmd/runova/` → FAIL
+- [x] **Step 3: Implement** field, default, dan validasi (`ImageMaxMB` 1–20000). Di `putSettings`, sebelum `Validate`, salin `was.ImagesAllowlist` ke `v` (pindahkan pembacaan `was` ke atas). Di `panel.go`, flag `--images` memecah koma, trim, membuang yang kosong, lalu menyimpan lewat `SetSettings` seperti `--trusted-proxy`.
+- [x] **Step 4: Run** tes yang sama → PASS
+- [x] **Step 5: Commit** `feat(settings): image runtime, image size limit and a CLI-only allowlist`
 
 ### Task 3: Docker client — distribution, pull dengan auth, inspect/remove image, Entrypoint
 
