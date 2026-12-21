@@ -1,19 +1,32 @@
 package apps
 
 import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"runova/internal/artifact"
 	"runova/internal/docker"
 	"runova/internal/folders"
 	"runova/internal/imageref"
+	"runova/internal/store"
 )
 
-const imageDefaultPort = 8080
+const (
+	imageDefaultPort = 8080
+	imagePlatform    = "linux/amd64"
+	imagePullTimeout = 10 * time.Minute
+	// imageKeep is how many deployments per app keep their image on the server.
+	imageKeep = 3
+)
 
 // imageEnvSkip are variables every image carries that are no app setting.
 var imageEnvSkip = []string{"PATH", "HOME", "HOSTNAME", "TERM"}
@@ -120,4 +133,163 @@ func requireImageFolders(kind artifact.Kind, report artifact.Report, list []fold
 		}
 	}
 	return nil
+}
+
+// registryAuth is the login for host: the user's credential credID, which must
+// be for that very host so a token never goes to another registry. No
+// credential means anonymous.
+func (s *Service) registryAuth(ctx context.Context, userID int64, credID *int64, host string) (docker.RegistryAuth, error) {
+	if credID == nil {
+		return docker.RegistryAuth{}, nil
+	}
+	c, err := s.Store.RegistryCredential(ctx, *credID, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		return docker.RegistryAuth{}, invalid("Kredensial registry tidak ditemukan")
+	}
+	if err != nil {
+		return docker.RegistryAuth{}, err
+	}
+	if c.Host != host {
+		return docker.RegistryAuth{}, invalid("Kredensial ini untuk %s, bukan %s", c.Host, host)
+	}
+	token, err := s.Box.Open(c.TokenEnc)
+	if err != nil {
+		return docker.RegistryAuth{}, errors.New("decrypt registry credential")
+	}
+	return docker.RegistryAuth{Username: c.Username, Password: string(token), ServerAddress: c.Host}, nil
+}
+
+// imageFetchError turns what the engine said about a registry call into a
+// message for the user. The text of err is never passed on as it is: it can
+// carry the login (an error that echoes the request), so what is left is a
+// fixed message or err with the login scrubbed out.
+func imageFetchError(parent, ctx context.Context, err error, auth docker.RegistryAuth, maxMB int, timeout time.Duration) error {
+	var de *docker.Error
+	switch {
+	case parent.Err() != nil:
+		return parent.Err()
+	case errors.Is(err, docker.ErrImageTooLarge):
+		return overQuota("Image melebihi batas %d MB", maxMB)
+	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil:
+		return invalid("Memeriksa image melewati batas waktu %d menit", int(timeout.Minutes()))
+	}
+	msg := err.Error()
+	if auth.Password != "" {
+		msg = strings.ReplaceAll(msg, auth.Password, "***")
+	}
+	if h := auth.Header(); h != "" {
+		msg = strings.ReplaceAll(msg, h, "***")
+	}
+	low := strings.ToLower(msg)
+	if errors.Is(err, docker.ErrNotFound) || (errors.As(err, &de) && (de.Status == 401 || de.Status == 403)) ||
+		strings.Contains(low, "unauthorized") || strings.Contains(low, "denied") || strings.Contains(low, "not found") {
+		return invalid("Image tidak ditemukan atau butuh login registry")
+	}
+	slog.Warn("image registry call failed", "err", msg)
+	return errors.New("image registry call failed: " + msg)
+}
+
+// InspectImage checks an image the user named, pulls it by digest and stores
+// the review as a waiting upload without a file. Nothing is stored until the
+// pull and the inspect both worked, so a failed, cancelled or timed-out check
+// leaves the user's earlier image upload alone; only then the earlier one is
+// replaced and its image removed when nothing else uses it.
+func (s *Service) InspectImage(ctx context.Context, user store.User, raw string, credID *int64, progress func(done, total int64)) (store.Upload, error) {
+	settings, err := s.Store.Settings(ctx)
+	if err != nil {
+		return store.Upload{}, err
+	}
+	if !settings.Runtimes["image"] {
+		return store.Upload{}, forbidden("Deploy image belum dinyalakan admin")
+	}
+	ref, err := imageref.Parse(raw)
+	if err != nil {
+		return store.Upload{}, invalid("%s", err.Error())
+	}
+	if !imageref.Match(settings.ImagesAllowlist, ref) {
+		allowed := "belum ada"
+		if len(settings.ImagesAllowlist) > 0 {
+			allowed = strings.Join(settings.ImagesAllowlist, ", ")
+		}
+		return store.Upload{}, invalid("Image ini tidak diizinkan di server ini. Yang diizinkan: %s", allowed)
+	}
+	auth, err := s.registryAuth(ctx, user.ID, credID, ref.Registry)
+	if err != nil {
+		return store.Upload{}, err
+	}
+
+	timeout := cmp.Or(s.ImagePullTimeout, imagePullTimeout)
+	pctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	fail := func(err error) (store.Upload, error) {
+		return store.Upload{}, imageFetchError(ctx, pctx, err, auth, settings.ImageMaxMB, timeout)
+	}
+
+	info, err := s.Engine.Distribution(pctx, ref.String(), auth)
+	if err != nil {
+		return fail(err)
+	}
+	if info.Digest == "" {
+		return store.Upload{}, invalid("Registry tidak mengembalikan digest untuk image ini")
+	}
+	if !slices.Contains(info.Platforms, docker.Platform{OS: "linux", Architecture: "amd64"}) {
+		var have []string
+		for _, p := range info.Platforms {
+			have = append(have, p.OS+"/"+p.Architecture)
+		}
+		return store.Upload{}, invalid("Image ini tidak tersedia untuk %s. Tersedia: %s", imagePlatform, cmp.Or(strings.Join(have, ", "), "tidak diketahui"))
+	}
+
+	pinned := ref.Pinned(info.Digest)
+	if err := s.Engine.PullImageWith(pctx, pinned, docker.PullOptions{
+		Auth: auth, Platform: imagePlatform, MaxBytes: int64(settings.ImageMaxMB) << 20, Progress: progress,
+	}); err != nil {
+		return fail(err)
+	}
+	cfg, err := s.Engine.InspectImage(pctx, pinned)
+	if err != nil {
+		s.dropImage(ctx, pinned)
+		return fail(err)
+	}
+
+	buf := make([]byte, 12)
+	if _, err := rand.Read(buf); err != nil {
+		return store.Upload{}, err
+	}
+	up := store.Upload{ID: hex.EncodeToString(buf), UserID: user.ID, Report: imageReport(ref, info.Digest, cfg), CreatedAt: s.now().UnixMilli()}
+	older, err := s.Store.ImageUploads(ctx, user.ID)
+	if err == nil {
+		err = s.Store.CreateUpload(ctx, up)
+	}
+	if err != nil {
+		s.dropImage(ctx, pinned)
+		return store.Upload{}, err
+	}
+	for _, o := range older {
+		if err := s.Store.DeleteUpload(ctx, o.ID); err != nil {
+			slog.Warn("replace image upload", "upload", o.ID, "err", err)
+			continue
+		}
+		if r, err := imageref.Parse(o.Report.ImageRef); err == nil && o.Report.Digest != "" {
+			s.dropImage(ctx, r.Pinned(o.Report.Digest))
+		}
+	}
+	return up, nil
+}
+
+// dropImage removes a pulled image nothing uses any more (no recent deployment,
+// no waiting upload). Failure is only logged: the image is disk, not state.
+func (s *Service) dropImage(ctx context.Context, pinned string) {
+	ctx = context.WithoutCancel(ctx)
+	inUse, err := s.Store.ImageRefsInUse(ctx, imageKeep)
+	if err != nil {
+		slog.Warn("check image in use", "image", pinned, "err", err)
+		return
+	}
+	if inUse[pinned] {
+		return
+	}
+	if err := s.Engine.RemoveImage(ctx, pinned); err != nil && !errors.Is(err, docker.ErrNotFound) {
+		slog.Warn("remove image", "image", pinned, "err", err)
+	}
 }

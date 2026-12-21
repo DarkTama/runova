@@ -69,6 +69,8 @@ type Service struct {
 	HealthInterval time.Duration // 0 means 500 ms
 	// HealthReadWait is how long a health probe waits for the app to close the connection; 0 means 300 ms.
 	HealthReadWait time.Duration
+	// ImagePullTimeout bounds checking an image (distribution, pull, inspect); 0 means 10 minutes.
+	ImagePullTimeout time.Duration
 	// ReconnectDelay is the pause before Monitor resubscribes to Docker events; 0 means 2 s.
 	ReconnectDelay time.Duration
 	// ReviveGap is the pause between two apps Reconcile starts after the server restarted; 0 means 5 s.

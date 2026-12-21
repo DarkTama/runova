@@ -191,7 +191,7 @@
   - `func (s *Service) registryAuth(ctx context.Context, userID int64, credID *int64, host string) (docker.RegistryAuth, error)` (dipakai lagi di Task 7)
   - Error untuk pengguna sebagai `userError` (pola yang ada) dengan pesan: runtime mati ("Deploy image belum dinyalakan admin"), di luar allowlist ("Image ini tidak diizinkan di server ini. Yang diizinkan: …"), platform ("Image ini tidak tersedia untuk linux/amd64. Tersedia: …"), ukuran ("Image melebihi batas %d MB"), tidak ditemukan/unauthorized ("Image tidak ditemukan atau butuh login registry")
 
-- [ ] **Step 1: Write the failing tests** dengan `dockertest.Fake` dan store tes:
+- [x] **Step 1: Write the failing tests** dengan `dockertest.Fake` dan store tes:
   - Alur sukses: unggahan tersimpan dengan `Report.Kind == image`, `Digest` dari distribution, `ArtifactPath ""`; fake mencatat pull `repo@digest` dengan platform `linux/amd64`
   - Runtime mati, allowlist kosong, dan di luar allowlist → error tanpa memanggil Engine
   - Platform hanya `linux/arm64` → error tanpa pull
@@ -199,10 +199,10 @@
   - Context dibatalkan saat pull → tidak ada unggahan baru, unggahan lama tetap ada
   - Sukses kedua menggantikan unggahan image pertama (tinggal satu), dan image pertama di-`RemoveImage` bila tidak dipakai
   - Error unauthorized dari fake yang memuat token → pesan yang dikembalikan tidak memuat token (Review Focus 3)
-- [ ] **Step 2: Run** `go test ./internal/apps/ -run InspectImage` → FAIL
-- [ ] **Step 3: Implement** urutan dari spec §2 (langkah 1–6) dengan timeout 10 menit.
-- [ ] **Step 4: Run** → PASS
-- [ ] **Step 5: Commit** `feat(apps): inspect and pull an image into a pending upload`
+- [x] **Step 2: Run** `go test ./internal/apps/ -run InspectImage` → FAIL
+- [x] **Step 3: Implement** urutan dari spec §2 (langkah 1–6) dengan timeout 10 menit.
+- [x] **Step 4: Run** → PASS
+- [x] **Step 5: Commit** `feat(apps): inspect and pull an image into a pending upload`
 
 ### Task 7: Membuat app image, container, dan deploy
 
