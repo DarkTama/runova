@@ -8,6 +8,7 @@ Perbarui server dengan `sudo runova update` (server 0.2.0 atau lebih lama: jalan
 
 ### Ditambahkan
 - **Setelan untuk deploy Docker image.** Runtime `image` baru (mati secara bawaan), `image_max_mb` (bawaan 2048, 1–20000), dan allowlist image (`images_allowlist`, maksimal 20 pola). Allowlist hanya bisa diubah di server lewat `runova panel set --images 'ghcr.io/acme/*,ghcr.io/acme/app'` (`""` mengosongkan); `PUT /api/settings` mempertahankan daftar yang tersimpan.
+- **Membuat, men-deploy, dan me-rollback app Docker image.** App image berjalan sebagai `repo@digest` dengan isolasi yang sama seperti app lain (user biasa, batas memori, rootfs read-only); tidak ada artefak yang di-mount. Perintah start opsional (satu baris, `sh -c '...'` bila butuh shell) menggantikan entrypoint image, folder kerja image dipertahankan, dan variabel kosong dibiarkan tidak diatur sehingga nilai bawaan image berlaku. App image wajib memakai path folder absolut dan menyimpan folder yang ditandai `VOLUME` oleh image. Setiap deploy, versi baru, deploy ulang, dan rollback memeriksa lagi runtime image dan allowlist, serta menarik image berdasarkan digest dengan login registry app bila server sudah tidak memilikinya. Health check menunggu sampai 120 detik.
 
 ## [0.3.15] - 2026-11-18
 

@@ -223,6 +223,7 @@ type AppPatch struct {
 	DeployMode   *string
 	DiskMB       *int
 	Folders      *[]folders.Folder
+	StartCmd     *[]string
 }
 
 func (s *Store) UpdateApp(ctx context.Context, id int64, p AppPatch) (App, error) {
@@ -259,9 +260,12 @@ func (s *Store) UpdateApp(ctx context.Context, id int64, p AppPatch) (App, error
 				a.Folders = []folders.Folder{}
 			}
 		}
+		if p.StartCmd != nil {
+			a.StartCmd = *p.StartCmd
+		}
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE apps SET java_version=?, jvm_opts=?, internal_port=?, memory_mb=?, ip_access=?, deploy_mode=?, disk_mb=?, folders=? WHERE id=?`,
-			a.JavaVersion, a.JVMOpts, a.InternalPort, a.MemoryMB, a.IPAccess, a.DeployMode, a.DiskMB, encodeFolders(a.Folders), id); err != nil {
+			`UPDATE apps SET java_version=?, jvm_opts=?, internal_port=?, memory_mb=?, ip_access=?, deploy_mode=?, disk_mb=?, folders=?, start_cmd=? WHERE id=?`,
+			a.JavaVersion, a.JVMOpts, a.InternalPort, a.MemoryMB, a.IPAccess, a.DeployMode, a.DiskMB, encodeFolders(a.Folders), encodeCmd(a.StartCmd), id); err != nil {
 			return fmt.Errorf("update app: %w", err)
 		}
 		out = a

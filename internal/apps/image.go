@@ -135,6 +135,47 @@ func requireImageFolders(kind artifact.Kind, report artifact.Report, list []fold
 	return nil
 }
 
+func checkImageRuntime(settings store.Settings) error {
+	if !settings.Runtimes["image"] {
+		return forbidden("Deploy image belum dinyalakan admin")
+	}
+	return nil
+}
+
+func checkImageAllowlist(settings store.Settings, ref imageref.Ref) error {
+	if imageref.Match(settings.ImagesAllowlist, ref) {
+		return nil
+	}
+	allowed := "belum ada"
+	if len(settings.ImagesAllowlist) > 0 {
+		allowed = strings.Join(settings.ImagesAllowlist, ", ")
+	}
+	return invalid("Image ini tidak diizinkan di server ini. Yang diizinkan: %s", allowed)
+}
+
+// checkImageAllowed is the runtime and allowlist check every image deploy,
+// new version, redeploy and rollback repeats: the admin can withdraw either
+// after the app was created.
+func checkImageAllowed(settings store.Settings, rawRef string) error {
+	if err := checkImageRuntime(settings); err != nil {
+		return err
+	}
+	ref, err := imageref.Parse(rawRef)
+	if err != nil {
+		return invalid("%s", err.Error())
+	}
+	return checkImageAllowlist(settings, ref)
+}
+
+// parseStartCmd turns the one-line start command into argv; empty means the image's own.
+func parseStartCmd(raw string) ([]string, error) {
+	cmd, err := SplitCommand(raw)
+	if err != nil {
+		return nil, invalid("%s", err.Error())
+	}
+	return cmd, nil
+}
+
 // registryAuth is the login for host: the user's credential credID, which must
 // be for that very host so a token never goes to another registry. No
 // credential means anonymous.
@@ -199,19 +240,15 @@ func (s *Service) InspectImage(ctx context.Context, user store.User, raw string,
 	if err != nil {
 		return store.Upload{}, err
 	}
-	if !settings.Runtimes["image"] {
-		return store.Upload{}, forbidden("Deploy image belum dinyalakan admin")
+	if err := checkImageRuntime(settings); err != nil {
+		return store.Upload{}, err
 	}
 	ref, err := imageref.Parse(raw)
 	if err != nil {
 		return store.Upload{}, invalid("%s", err.Error())
 	}
-	if !imageref.Match(settings.ImagesAllowlist, ref) {
-		allowed := "belum ada"
-		if len(settings.ImagesAllowlist) > 0 {
-			allowed = strings.Join(settings.ImagesAllowlist, ", ")
-		}
-		return store.Upload{}, invalid("Image ini tidak diizinkan di server ini. Yang diizinkan: %s", allowed)
+	if err := checkImageAllowlist(settings, ref); err != nil {
+		return store.Upload{}, err
 	}
 	auth, err := s.registryAuth(ctx, user.ID, credID, ref.Registry)
 	if err != nil {

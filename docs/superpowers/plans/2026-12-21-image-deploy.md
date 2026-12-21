@@ -217,7 +217,7 @@
   - Setelan app (Lanjutan) menerima `start_cmd` → `redeploy_required`
   - `const imageHealthTimeout = 120 * time.Second`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `TestContainerSpecImage`: Image `ghcr.io/a/b@sha256:…`; tanpa StartCmd → `Entrypoint` nil dan `Cmd` nil; dengan `["node","custom-server.js"]` → `Entrypoint ["node"]`, `Cmd ["custom-server.js"]`; `WorkingDir` dari report (kosong → `/`); tidak ada bind ke `/app/`; bind `/data` ada; `User` `100000+id`; `ReadOnly` true; env memuat `PORT`, `RUNOVA_DATA_DIR`, `HOME=/tmp`, tanpa `SERVER_PORT`
   - `TestContainerSpecImageSkipsEmptyEnv`: entri `DATA_DIR=""` tidak masuk env; `DATA_DIR="/data"` masuk; app jar tetap mengirim entri kosong seperti sekarang
   - `TestCreateImageApp`: membuat app dari unggahan image dengan folder `/app/data` dan StartCmd; folder relatif ditolak; folder required yang dihapus ditolak
@@ -225,10 +225,10 @@
   - `TestDeployImageRechecksAllowlist`: allowlist dikosongkan setelah app dibuat → `PrepareRedeploy`, `PrepareRollback`, dan `NewVersion` ditolak dengan pesan allowlist; container yang sedang jalan tidak disentuh
   - `TestDeployImageCredentialGone`: kredensial dihapus dan image sudah ada → deploy berhasil tanpa pull
   - `TestImageHealthTimeout`: `healthTimeoutFor` app image = 120 detik
-- [ ] **Step 2: Run** `go test ./internal/apps/` → FAIL
-- [ ] **Step 3: Implement**. `Create` untuk image: tanpa memindah artefak; deployment mendapat `ImageRef`, `ImageDigest`, `SHA256 = digest`, `StartCmd`; folder diperiksa dengan `requireImageFolders` lalu `folders.Check(list, "")`. `rollout`: untuk app image, `imageFor` → `Ref.Pinned(digest)`; cek allowlist; pull lewat `PullImageWith` dengan `registryAuth` bila tidak ada. Teks trace stepImage: "Mengunduh image dari registry".
-- [ ] **Step 4: Run** `go test ./internal/apps/ ./internal/api/` → PASS
-- [ ] **Step 5: Commit** `feat(apps): create, deploy and roll back image apps`
+- [x] **Step 2: Run** `go test ./internal/apps/` → FAIL
+- [x] **Step 3: Implement**. `Create` untuk image: tanpa memindah artefak; deployment mendapat `ImageRef`, `ImageDigest`, `SHA256 = digest`, `StartCmd`; folder diperiksa dengan `requireImageFolders` lalu `folders.Check(list, "")`. `rollout`: untuk app image, `imageFor` → `Ref.Pinned(digest)`; cek allowlist; pull lewat `PullImageWith` dengan `registryAuth` bila tidak ada. Teks trace stepImage: "Mengunduh image dari registry".
+- [x] **Step 4: Run** `go test ./internal/apps/ ./internal/api/` → PASS
+- [x] **Step 5: Commit** `feat(apps): create, deploy and roll back image apps`
 
 ### Task 8: Membersihkan image yang tidak dipakai
 

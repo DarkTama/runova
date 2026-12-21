@@ -5,11 +5,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"runova/internal/artifact"
 	"runova/internal/docker"
 	"runova/internal/folders"
 	"runova/internal/imageref"
+	"runova/internal/store"
 )
 
 func mustRef(t *testing.T, s string) imageref.Ref {
@@ -133,5 +135,16 @@ func TestRequireImageFolders(t *testing.T) {
 	}
 	if err := requireImageFolders(artifact.KindJar, rep, nil, []string{"storage"}); err != nil {
 		t.Fatalf("non-image kind: %v", err)
+	}
+}
+
+func TestImageHealthTimeout(t *testing.T) {
+	s := &Service{}
+	if got := s.healthTimeoutFor(store.App{Kind: artifact.KindImage}); got != 120*time.Second {
+		t.Errorf("image health timeout = %v, want 120s", got)
+	}
+	s.HealthTimeout = time.Second
+	if got := s.healthTimeoutFor(store.App{Kind: artifact.KindImage}); got != time.Second {
+		t.Errorf("override = %v", got)
 	}
 }

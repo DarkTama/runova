@@ -4,6 +4,7 @@
 package apps
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,7 @@ import (
 	"runova/internal/docker"
 	"runova/internal/folders"
 	"runova/internal/hostdns"
+	"runova/internal/imageref"
 	"runova/internal/secret"
 	"runova/internal/store"
 )
@@ -31,6 +33,8 @@ var ErrAppNotFound = errors.New("app not found")
 const (
 	defaultHealthTimeout = 60 * time.Second
 	jarHealthTimeout     = 180 * time.Second
+	// imageHealthTimeout: what a third-party image runs is unknown, so it gets more than a binary.
+	imageHealthTimeout = 120 * time.Second
 	// A JVM that keeps logging past the timeout is still starting: the wait
 	// goes on while its log moved within the last startStall (at most twice
 	// the timeout), checked every startLogEvery.
@@ -135,10 +139,13 @@ func (s *Service) healthTimeoutFor(app store.App) time.Duration {
 	if s.HealthTimeout > 0 {
 		return s.HealthTimeout
 	}
-	if app.Kind != artifact.KindJar {
-		return defaultHealthTimeout
+	switch app.Kind {
+	case artifact.KindJar:
+		return jarHealthTimeout
+	case artifact.KindImage:
+		return imageHealthTimeout
 	}
-	return jarHealthTimeout
+	return defaultHealthTimeout
 }
 
 func (s *Service) healthInterval() time.Duration {
@@ -267,6 +274,10 @@ type CreateInput struct {
 	Folders []folders.Folder `json:"folders"`
 	// DiskMB is the app's share of the disk quota; 0 means the default (256 MB or what is left).
 	DiskMB int `json:"disk_mb"`
+	// StartCmd replaces an image app's entrypoint and command (one line, split like shell words); empty keeps the image's own.
+	StartCmd string `json:"start_cmd"`
+	// RegistryCredentialID is the login the app pulls its image with; nil means anonymous.
+	RegistryCredentialID *int64 `json:"registry_credential_id"`
 }
 
 // takeUpload loads the user's upload and requires a clean report.
@@ -280,6 +291,9 @@ func (s *Service) takeUpload(ctx context.Context, user store.User, id string) (s
 	}
 	if !up.Report.OK() {
 		return store.Upload{}, invalid("Artefak tidak bisa dideploy: %s", strings.Join(up.Report.Problems, "; "))
+	}
+	if up.Report.Kind == artifact.KindImage {
+		return up, nil
 	}
 	if err := validateFileName(up.Report.FileName); err != nil {
 		return store.Upload{}, err
@@ -413,13 +427,37 @@ func (s *Service) Create(ctx context.Context, user store.User, in CreateInput) (
 			return store.App{}, store.Deployment{}, invalid("Admin menonaktifkan runtime %s di server ini", rep.Kind)
 		}
 	}
+	if rep.Kind == artifact.KindImage {
+		if err := checkImageAllowed(settings, rep.ImageRef); err != nil {
+			return store.App{}, store.Deployment{}, err
+		}
+		if app.StartCmd, err = parseStartCmd(in.StartCmd); err != nil {
+			return store.App{}, store.Deployment{}, err
+		}
+		if in.RegistryCredentialID != nil {
+			ref, _ := imageref.Parse(rep.ImageRef)
+			if _, err := s.registryAuth(ctx, user.ID, in.RegistryCredentialID, ref.Registry); err != nil {
+				return store.App{}, store.Deployment{}, err
+			}
+			app.RegistryCredentialID = in.RegistryCredentialID
+		}
+	} else if in.StartCmd != "" || in.RegistryCredentialID != nil {
+		return store.App{}, store.Deployment{}, invalid("Perintah start dan kredensial registry hanya untuk app image")
+	}
 	if in.Folders == nil {
 		in.Folders = make([]folders.Folder, 0, len(rep.Folders))
 		for _, f := range rep.Folders {
 			in.Folders = append(in.Folders, f.Folder)
 		}
 	}
+	raw := make([]string, len(in.Folders))
+	for i, f := range in.Folders {
+		raw[i] = f.Path
+	}
 	if app.Folders, err = folders.Check(in.Folders, rep.FileName); err != nil {
+		return store.App{}, store.Deployment{}, invalid("%s", err.Error())
+	}
+	if err := requireImageFolders(rep.Kind, rep, app.Folders, raw); err != nil {
 		return store.App{}, store.Deployment{}, invalid("%s", err.Error())
 	}
 	if in.DiskMB != 0 {
@@ -494,12 +532,20 @@ func (s *Service) Create(ctx context.Context, user store.User, in CreateInput) (
 func (s *Service) adoptUpload(ctx context.Context, owner store.User, app store.App, up store.Upload, snapshot string) (store.Deployment, error) {
 	rep := up.Report
 	d, err := s.Store.CreateDeployment(ctx, store.Deployment{
-		AppID: app.ID, FileName: rep.FileName, SHA256: rep.SHA256, Report: rep, EnvSnapshot: snapshot,
+		AppID: app.ID, FileName: rep.FileName, SHA256: cmp.Or(rep.SHA256, rep.Digest), Report: rep, EnvSnapshot: snapshot,
 		JavaVersion: app.JavaVersion, JVMOpts: app.JVMOpts, InternalPort: app.InternalPort,
+		ImageRef: rep.ImageRef, ImageDigest: rep.Digest, StartCmd: app.StartCmd,
 		Status: store.DeployPending, CreatedBy: &owner.ID, CreatedAt: s.now().UnixMilli(),
 	})
 	if err != nil {
 		return store.Deployment{}, err
+	}
+	if rep.Kind == artifact.KindImage {
+		// Nothing to move: the image is on the server, pinned by its digest.
+		if err := s.Store.DeleteUpload(ctx, up.ID); err != nil {
+			slog.Warn("delete upload row", "upload", up.ID, "err", err)
+		}
+		return d, nil
 	}
 	dst := s.artifactPath(owner.Username, app.Name, d.Number, rep.FileName)
 	undo := func(err error) (store.Deployment, error) {
@@ -547,6 +593,18 @@ func (s *Service) NewVersion(ctx context.Context, user store.User, appID int64, 
 	if _, err := folders.Check(app.Folders, up.Report.FileName); err != nil {
 		return store.Deployment{}, invalid("Folder tersimpan: %s", err.Error())
 	}
+	if app.Kind == artifact.KindImage {
+		settings, err := s.Store.Settings(ctx)
+		if err != nil {
+			return store.Deployment{}, err
+		}
+		if err := checkImageAllowed(settings, up.Report.ImageRef); err != nil {
+			return store.Deployment{}, err
+		}
+		if err := requireImageFolders(app.Kind, up.Report, app.Folders, nil); err != nil {
+			return store.Deployment{}, invalid("%s", err.Error())
+		}
+	}
 	if err := s.refuseFullDisk(ctx, owner, app); err != nil {
 		return store.Deployment{}, err
 	}
@@ -571,6 +629,8 @@ type SettingsInput struct {
 	Folders *[]folders.Folder `json:"folders"`
 	// DiskMB changes the app's share of the disk quota; it applies at once.
 	DiskMB *int `json:"disk_mb"`
+	// StartCmd changes an image app's start command; a change needs a redeploy.
+	StartCmd *string `json:"start_cmd"`
 }
 
 // deployModes lists the modes this build can run.
@@ -665,6 +725,17 @@ func (s *Service) UpdateSettings(ctx context.Context, user store.User, appID int
 		}
 		patch.Folders = &list
 		redeploy = redeploy || !slices.Equal(list, app.Folders)
+	}
+	if in.StartCmd != nil {
+		if app.Kind != artifact.KindImage {
+			return store.App{}, false, invalid("Perintah start hanya untuk app image")
+		}
+		cmd, err := parseStartCmd(*in.StartCmd)
+		if err != nil {
+			return store.App{}, false, err
+		}
+		patch.StartCmd = &cmd
+		redeploy = redeploy || !slices.Equal(cmd, app.StartCmd)
 	}
 	if in.DiskMB != nil {
 		if err := validateDisk(*in.DiskMB); err != nil {
