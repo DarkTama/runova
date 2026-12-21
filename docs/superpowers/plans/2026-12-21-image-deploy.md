@@ -139,16 +139,16 @@
   - `(*Store) ImageUploads(ctx, userID) ([]Upload, error)` (unggahan dengan `Report.Kind == "image"`)
   - `(*Store) ImageRefsInUse(ctx, keep int) (map[string]bool, error)`: `repo@digest` dari `keep` deployment terbaru setiap app plus semua unggahan image
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - Migrasi dari skema 6 ke 7 lulus dengan data lama utuh (pola `migrate_test.go`)
   - Round-trip App/Deployment dengan field image dan `StartCmd` `["node","custom-server.js"]`
   - `TestRegistryCredentialJSONHasNoToken`: `json.Marshal` tidak memuat `TokenEnc`
   - `TestDeleteCredentialInUse`: ditolak dengan nama app; tanpa app → terhapus
   - `TestImageRefsInUse`: dua app memakai digest sama (satu di deployment ke-5 dari belakang, satu terbaru) dengan `keep=3` → digest tetap ada; digest hanya di deployment ke-4 dari belakang → tidak ada; digest di unggahan → ada
-- [ ] **Step 2: Run** `go test ./internal/store/` → FAIL
-- [ ] **Step 3: Implement** migrasi, struct, scan/insert, dan query di atas.
-- [ ] **Step 4: Run** `go test ./internal/store/ ./internal/apps/` → PASS
-- [ ] **Step 5: Commit** `feat(store): image deployments and registry credentials`
+- [x] **Step 2: Run** `go test ./internal/store/` → FAIL
+- [x] **Step 3: Implement** migrasi, struct, scan/insert, dan query di atas.
+- [x] **Step 4: Run** `go test ./internal/store/ ./internal/apps/` → PASS
+- [x] **Step 5: Commit** `feat(store): image deployments and registry credentials`
 
 ### Task 5: Report image dan perintah start
 

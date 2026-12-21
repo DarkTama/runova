@@ -501,6 +501,7 @@ func (s *Service) prune(ctx context.Context, appID int64) {
 func (s *Service) cloneDeployment(ctx context.Context, actor store.User, src store.Deployment, snapshot string, javaVersion *int, jvmOpts string, port int) (store.Deployment, error) {
 	return s.Store.CreateDeployment(ctx, store.Deployment{
 		AppID: src.AppID, ArtifactPath: src.ArtifactPath, FileName: src.FileName, SHA256: src.SHA256, Report: src.Report,
+		ImageRef: src.ImageRef, ImageDigest: src.ImageDigest, StartCmd: src.StartCmd,
 		EnvSnapshot: snapshot, JavaVersion: javaVersion, JVMOpts: jvmOpts, InternalPort: port,
 		Status: store.DeployPending, CreatedBy: &actor.ID, CreatedAt: s.now().UnixMilli(),
 	})
