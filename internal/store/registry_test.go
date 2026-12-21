@@ -134,10 +134,12 @@ func TestImageRefsInUse(t *testing.T) {
 		}
 		return a
 	}
-	dep := func(a store.App, ref, digest string) {
-		if _, err := s.CreateDeployment(ctx, store.Deployment{AppID: a.ID, Status: store.DeploySuperseded, CreatedAt: 1, ImageRef: ref, ImageDigest: digest}); err != nil {
+	dep := func(a store.App, ref, digest string) int64 {
+		d, err := s.CreateDeployment(ctx, store.Deployment{AppID: a.ID, Status: store.DeploySuperseded, CreatedAt: 1, ImageRef: ref, ImageDigest: digest})
+		if err != nil {
 			t.Fatal(err)
 		}
+		return d.ID
 	}
 	// App A: shared digest is its 5th from last; the 4th from last digest is out of the window.
 	a := mk("a", 20000)
@@ -148,6 +150,14 @@ func TestImageRefsInUse(t *testing.T) {
 	dep(a, "ghcr.io/x/n3:1", "sha256:n3")
 	b := mk("b", 20001)
 	dep(b, "ghcr.io/x/shared:2", "sha256:shared") // newest of B
+	// App C runs its oldest deployment; three failed deploys came after it.
+	c := mk("c", 20003)
+	if err := s.ActivateDeployment(ctx, c.ID, dep(c, "ghcr.io/x/running:1", "sha256:running")); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		dep(c, "ghcr.io/x/failed:1", "sha256:failed")
+	}
 	// A plain artifact deployment has no image and must not appear.
 	newDeployment(t, s, newApp(t, s, u, "jar", 20002, 128))
 
@@ -160,7 +170,7 @@ func TestImageRefsInUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"ghcr.io/x/shared@sha256:shared", "ghcr.io/x/n1@sha256:n1", "ghcr.io/x/n3@sha256:n3", "ghcr.io/x/pending@sha256:pending"} {
+	for _, want := range []string{"ghcr.io/x/shared@sha256:shared", "ghcr.io/x/n1@sha256:n1", "ghcr.io/x/n3@sha256:n3", "ghcr.io/x/pending@sha256:pending", "ghcr.io/x/running@sha256:running"} {
 		if !got[want] {
 			t.Errorf("%s missing from %v", want, got)
 		}
@@ -168,8 +178,8 @@ func TestImageRefsInUse(t *testing.T) {
 	if got["ghcr.io/x/old@sha256:old"] {
 		t.Errorf("a digest only in the 4th-from-last deployment must not be kept: %v", got)
 	}
-	if len(got) != 5 {
-		t.Errorf("got %d refs, want 5: %v", len(got), got)
+	if len(got) != 7 {
+		t.Errorf("got %d refs, want 7: %v", len(got), got)
 	}
 }
 

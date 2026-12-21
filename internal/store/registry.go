@@ -121,7 +121,8 @@ func appsUsingCredential(ctx context.Context, q interface {
 }
 
 // ImageRefsInUse returns the repo@digest of the keep newest deployments of
-// every app plus every image upload that is still waiting to be deployed.
+// every app, of each app's current deployment (it can be older after failed
+// deploys), and of every image upload that is still waiting to be deployed.
 func (s *Store) ImageRefsInUse(ctx context.Context, keep int) (map[string]bool, error) {
 	out := map[string]bool{}
 	add := func(rows *sql.Rows, err error) error {
@@ -142,8 +143,8 @@ func (s *Store) ImageRefsInUse(ctx context.Context, keep int) (map[string]bool, 
 	}
 	if err := add(s.db.QueryContext(ctx,
 		`SELECT image_ref, image_digest FROM (
-			SELECT image_ref, image_digest, row_number() OVER (PARTITION BY app_id ORDER BY number DESC) AS rn FROM deployments
-		 ) WHERE rn <= ? AND image_digest <> ''`, keep)); err != nil {
+			SELECT id, image_ref, image_digest, row_number() OVER (PARTITION BY app_id ORDER BY number DESC) AS rn FROM deployments
+		 ) WHERE (rn <= ? OR id IN (SELECT current_deployment_id FROM apps)) AND image_digest <> ''`, keep)); err != nil {
 		return nil, err
 	}
 	if err := add(s.db.QueryContext(ctx,
