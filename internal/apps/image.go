@@ -257,6 +257,19 @@ func (s *Service) InspectImage(ctx context.Context, user store.User, raw string,
 	if err != nil {
 		return store.Upload{}, err
 	}
+	// The upload limit counts image uploads too. The new one replaces the
+	// user's earlier image uploads, so those do not count against it.
+	pending, err := s.Store.CountUploads(ctx, user.ID)
+	if err != nil {
+		return store.Upload{}, err
+	}
+	earlier, err := s.Store.ImageUploads(ctx, user.ID)
+	if err != nil {
+		return store.Upload{}, err
+	}
+	if pending-len(earlier) >= settings.MaxPendingUploads {
+		return store.Upload{}, overQuota("Hapus unggahan lama dulu (maksimal %d)", settings.MaxPendingUploads)
+	}
 
 	timeout := cmp.Or(s.ImagePullTimeout, imagePullTimeout)
 	pctx, cancel := context.WithTimeout(ctx, timeout)

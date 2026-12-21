@@ -285,16 +285,16 @@
   - `store.ActRegistryAdd = "registry.add"`, `store.ActRegistryDelete = "registry.delete"`
   - Respons server (admin) memuat `images_allowlist`, `image_max_mb`, `images_bytes` (jumlah `Size` image app)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - Inspect sukses dan gagal (allowlist) lewat HTTP dengan fake engine; pengguna lain tidak bisa memakai `credential_id` milik orang lain (404)
   - Kredensial: daftar tidak memuat `token`; Aktivitas `registry.add` memuat host dan username tanpa token; hapus yang dipakai → 409
   - `POST /api/apps` dengan unggahan image + `start_cmd` → app terbuat dengan `StartCmd` terpecah
   - Server admin memuat tiga field baru; pengguna biasa 403
   - Terminal app image: fake `Exec` yang gagal karena `/bin/sh` tidak ada → pesan "Image ini tidak punya shell" ke panel, bukan error mentah; app image tidak lagi dinonaktifkan seperti binary statis
-- [ ] **Step 2: Run** `go test ./internal/api/` → FAIL
-- [ ] **Step 3: Implement**. Progres pull di panel memakai polling `GET /api/images/inspect/progress` dengan state per pengguna di memori (`{done,total}`); ini pilihan termudah di stack yang ada.
-- [ ] **Step 4: Run** `go test ./...` → PASS
-- [ ] **Step 5: Commit** `feat(api): image inspect and registry credential endpoints`
+- [x] **Step 2: Run** `go test ./internal/api/` → FAIL
+- [x] **Step 3: Implement**. Progres pull di panel memakai polling `GET /api/images/inspect/progress` dengan state per pengguna di memori (`{done,total}`); ini pilihan termudah di stack yang ada.
+- [x] **Step 4: Run** `go test ./...` → PASS
+- [x] **Step 5: Commit** `feat(api): image inspect and registry credential endpoints`
 
 ### Task 11: Panel
 

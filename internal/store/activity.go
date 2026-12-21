@@ -50,6 +50,8 @@ const (
 	ActFileRename      = "file.rename"
 	ActFileMkdir       = "file.mkdir"
 	ActFileDownload    = "file.download"
+	ActRegistryAdd     = "registry.add"
+	ActRegistryDelete  = "registry.delete"
 	ActLogView         = "log.view"
 )
 
