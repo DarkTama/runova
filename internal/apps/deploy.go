@@ -862,9 +862,18 @@ func (s *Service) deleteApp(ctx context.Context, user, owner store.User, app sto
 			return fmt.Errorf("remove %s: %w", dir, err)
 		}
 	}
+	deployments, err := s.Store.Deployments(ctx, app.ID)
+	if err != nil {
+		return err
+	}
 	if err := s.Store.DeleteApp(ctx, app.ID); err != nil {
 		return err
 	}
+	var images []string
+	for _, d := range deployments {
+		images = append(images, pinnedImage(d.ImageRef, d.ImageDigest))
+	}
+	s.RemoveUnusedImages(ctx, images)
 	s.forget(app.ID)
 	s.refreshCaddy(ctx, app)
 	s.logActivity(ctx, user, store.ActAppDelete, Target(user, owner, app), "")

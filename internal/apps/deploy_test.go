@@ -734,3 +734,39 @@ func TestRemoveUnusedImagesIgnoresEngineError(t *testing.T) {
 	e.deployVersion(app, "v3", digC)
 	e.deployVersion(app, "v4", digD) // prunes digA; the failed removal does not fail the deploy
 }
+
+func TestDeleteImageAppRemovesItsImages(t *testing.T) {
+	ctx := context.Background()
+	e, appA, d := imageDeployEnv(t, apps.CreateInput{})
+	pinnedA := imgRepo + "@" + digA
+	if err := e.svc.Deploy(ctx, e.user, appA.ID, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	pinnedB := e.deployVersion(appA, "v2", digB)
+
+	// App B runs digB too: deleting A must keep it, but not digA.
+	upB, err := e.svc.InspectImage(ctx, e.user, imgRepo+":v2", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appB, dB, err := e.svc.Create(ctx, e.user, apps.CreateInput{UploadID: upB.ID, Name: "other", MemoryMB: 256})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Deploy(ctx, e.user, appB.ID, dB.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Delete(ctx, e.user, appA.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.engine.Removed(); !slices.Equal(r, []string{pinnedA}) {
+		t.Fatalf("removed after deleting A = %v, want only %s (%s is app B's)", r, pinnedA, pinnedB)
+	}
+
+	if err := e.svc.Delete(ctx, e.user, appB.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.engine.Removed(); !slices.Equal(r, []string{pinnedA, pinnedB}) {
+		t.Errorf("removed after deleting B = %v", r)
+	}
+}
