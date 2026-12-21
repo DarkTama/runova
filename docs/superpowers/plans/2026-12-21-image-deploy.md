@@ -109,19 +109,19 @@
   - `PullImage(ctx, ref)` yang lama tetap ada (memanggil `PullImageWith` tanpa opsi)
   - Fake: `AddImageConfig(ref string, cfg docker.ImageConfig, info docker.DistributionInfo)`, `PullErr`, `Removed() []string`; `Distribution`/`InspectImage` → `ErrNotFound` untuk ref tak dikenal
 
-- [ ] **Step 1: Write the failing tests** di `client_test.go` (server HTTP palsu di socket, pola yang ada):
+- [x] **Step 1: Write the failing tests** di `client_test.go` (server HTTP palsu di socket, pola yang ada):
   - `TestDistribution`: membaca digest dan platform; header `X-Registry-Auth` terkirim bila auth diisi, tidak ada bila kosong
   - `TestPullImageWithLimit`: stream progres dua layer (`total` 600 MB dan 600 MB, layer pertama diulang tiga kali) dengan `MaxBytes` 1000 MB → `errors.Is(err, ErrImageTooLarge)`; dengan `MaxBytes` 2000 MB → nil; `Progress` dipanggil
   - `TestPullErrorHasNoToken`: server membalas `{"error":"unauthorized: authentication required"}`; error yang dikembalikan tidak memuat password maupun nilai header
   - `TestInspectImage`: memetakan `Config.User/WorkingDir/Entrypoint/Cmd/Env/ExposedPorts/Volumes` dan `Size`
   - `TestCreateContainerEntrypoint`: body memuat `Entrypoint` dan `Cmd` bila diisi; tanpa keduanya, body tidak memuat key `Entrypoint` dan `Cmd` bernilai null
   - `TestRemoveImage`: `DELETE /images/ghcr.io%2Fa%2Fb@sha256:…` tanpa `force=1`
-- [ ] **Step 2: Run** `go test ./internal/docker/` → FAIL
-- [ ] **Step 3: Implement** di `client.go` dan `types.go`; update fake supaya `go build ./...` lulus.
-- [ ] **Step 4: Run** `go test ./internal/docker/... && go vet ./...` → PASS
-- [ ] **Step 5: Write integration test** `TestIntegrationNonRootPort80` (dengan `RUNOVA_DOCKER_TEST=1`): container `alpine` sebagai `100001:100001`, `ReadOnly`, menjalankan `nc -l -p 80` → port terbuka. Bila gagal di Docker target, tambahkan `Sysctls map[string]string` di `ContainerSpec` dengan `net.ipv4.ip_unprivileged_port_start=0` untuk app image dan catat di spec.
+- [x] **Step 2: Run** `go test ./internal/docker/` → FAIL
+- [x] **Step 3: Implement** di `client.go` dan `types.go`; update fake supaya `go build ./...` lulus.
+- [x] **Step 4: Run** `go test ./internal/docker/... && go vet ./...` → PASS
+- [x] **Step 5: Write integration test** `TestIntegrationNonRootPort80` (dengan `RUNOVA_DOCKER_TEST=1`): container `alpine` sebagai `100001:100001`, `ReadOnly`, menjalankan `nc -l -p 80` → port terbuka. Bila gagal di Docker target, tambahkan `Sysctls map[string]string` di `ContainerSpec` dengan `net.ipv4.ip_unprivileged_port_start=0` untuk app image dan catat di spec.
 - [ ] **Step 6: Run** `RUNOVA_DOCKER_TEST=1 go test ./internal/docker/ -run Integration` → PASS (di mesin dengan Docker)
-- [ ] **Step 7: Commit** `feat(docker): registry distribution, authenticated pull with a size limit, image inspect and remove`
+- [x] **Step 7: Commit** `feat(docker): registry distribution, authenticated pull with a size limit, image inspect and remove`
 
 ### Task 4: Skema data dan kredensial registry
 
