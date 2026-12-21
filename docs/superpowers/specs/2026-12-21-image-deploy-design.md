@@ -41,7 +41,7 @@ Dipertimbangkan tiga cara membaca image sebelum deploy:
 
 Struktur data: app image adalah **`App.Kind` baru** di tabel yang sudah ada, bukan subsistem terpisah, supaya alur deploy, zero-downtime, domain, env, database, folder tersimpan, log, monitor, dan rollback dipakai ulang.
 
-Untuk image yang butuh root, dipilih **"tingkat A"**: diakali tanpa melonggarkan keamanan (perintah start, folder tersimpan, sysctl port). Melonggarkan rootfs read-only (dibahas sebelumnya) dibatalkan karena tidak menyelesaikan masalah kepemilikan UID.
+Untuk image yang butuh root, dipilih **"tingkat A"**: diakali tanpa melonggarkan keamanan (perintah start, folder tersimpan, port < 1024 tanpa capability). Melonggarkan rootfs read-only (dibahas sebelumnya) dibatalkan karena tidak menyelesaikan masalah kepemilikan UID.
 
 ## Keputusan
 
@@ -62,7 +62,7 @@ Langkah 1 wizard deploy punya dua pilihan: **Unggah file** (seperti sekarang) at
 1. Normalisasi referensi; tolak bila tidak cocok allowlist ("Image ini tidak diizinkan di server ini. Yang diizinkan: …").
 2. `GET /distribution/{name}/json` (dengan `X-Registry-Auth` bila ada kredensial). Platform harus memuat `linux/amd64`; kalau tidak, tolak dengan daftar platform yang tersedia. Digest dicatat.
 3. Pull `name@digest` dengan `platform=linux/amd64`. Digest yang dikunci adalah digest dari `/distribution` (bisa index multi-platform); **image selalu dirujuk sebagai `repo@digest`**, tidak pernah sebagai digest saja, supaya jalan di image store klasik maupun containerd. Progress stream dibaca; jumlah `progressDetail.total` (ukuran terkompresi) dari layer berbeda yang melewati `image_max_mb` membatalkan pull dengan pesan ukuran. Pull memakai context permintaan yang dibatasi waktu (bawaan 10 menit) dan melaporkan progres ke panel (cara pelaporan: lihat Diserahkan ke pembuat).
-4. `GET /images/{digest}/json`, lalu bangun `Report`:
+4. `GET /images/repo@digest/json`, lalu bangun `Report`:
    - `Kind=image`, `ImageRef` (yang diketik, dinormalisasi), `Digest`, `Size`.
    - `Port`: port TCP terkecil dari `ExposedPorts`; tidak ada → 8080, sumber "bawaan".
    - `Env`: nama dari `Config.Env` sebagai baris env. Nama berisi `PASSWORD|SECRET|TOKEN|KEY` ditandai rahasia, sama dengan aturan `.env.example`. Nilai bawaan image ditampilkan sebagai placeholder untuk nama yang bukan rahasia; untuk rahasia tidak ditampilkan. **Untuk app image, baris env yang kosong berarti "tidak diatur"**: `ContainerSpec` melewatinya sehingga nilai bawaan image tetap berlaku (sekarang baris kosong hanya dilewati bila database mengisinya). Akibatnya variabel tidak bisa diset ke string kosong; itu diterima.
