@@ -631,6 +631,19 @@ type SettingsInput struct {
 	DiskMB *int `json:"disk_mb"`
 	// StartCmd changes an image app's start command; a change needs a redeploy.
 	StartCmd *string `json:"start_cmd"`
+	// RegistryCredentialID switches the login an image app pulls with; null clears it. It applies at the next pull.
+	RegistryCredentialID OptionalID `json:"registry_credential_id"`
+}
+
+// OptionalID is a JSON number or null that tells "absent" from "null".
+type OptionalID struct {
+	Set bool
+	ID  *int64
+}
+
+func (o *OptionalID) UnmarshalJSON(b []byte) error {
+	o.Set = true
+	return json.Unmarshal(b, &o.ID)
 }
 
 // deployModes lists the modes this build can run.
@@ -737,6 +750,17 @@ func (s *Service) UpdateSettings(ctx context.Context, user store.User, appID int
 		patch.StartCmd = &cmd
 		redeploy = redeploy || !slices.Equal(cmd, app.StartCmd)
 	}
+	if in.RegistryCredentialID.Set {
+		if app.Kind != artifact.KindImage {
+			return store.App{}, false, invalid("Kredensial registry hanya untuk app image")
+		}
+		if id := in.RegistryCredentialID.ID; id != nil {
+			if err := s.checkAppCredential(ctx, owner.ID, appID, *id); err != nil {
+				return store.App{}, false, err
+			}
+		}
+		patch.RegistryCredentialID = &in.RegistryCredentialID.ID
+	}
 	if in.DiskMB != nil {
 		if err := validateDisk(*in.DiskMB); err != nil {
 			return store.App{}, false, err
@@ -769,6 +793,29 @@ func (s *Service) UpdateSettings(ctx context.Context, user store.User, appID int
 		}
 	}
 	return updated, redeploy, nil
+}
+
+// checkAppCredential is whether the owner's credential id is for the registry of the app's image.
+func (s *Service) checkAppCredential(ctx context.Context, ownerID, appID, id int64) error {
+	c, err := s.Store.RegistryCredential(ctx, id, ownerID)
+	if errors.Is(err, store.ErrNotFound) {
+		return &userError{store.ErrNotFound, "Kredensial registry tidak ditemukan"}
+	}
+	if err != nil {
+		return err
+	}
+	ds, err := s.Store.Deployments(ctx, appID)
+	if err != nil || len(ds) == 0 {
+		return err
+	}
+	ref, err := imageref.Parse(ds[0].ImageRef)
+	if err != nil {
+		return invalid("%s", err.Error())
+	}
+	if c.Host != ref.Registry {
+		return invalid("Kredensial ini untuk %s, bukan %s", c.Host, ref.Registry)
+	}
+	return nil
 }
 
 // minJava is the minimum Java version of the app's newest artifact.

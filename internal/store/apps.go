@@ -224,6 +224,8 @@ type AppPatch struct {
 	DiskMB       *int
 	Folders      *[]folders.Folder
 	StartCmd     *[]string
+	// RegistryCredentialID: nil leaves the login alone; a pointer to nil clears it.
+	RegistryCredentialID **int64
 }
 
 func (s *Store) UpdateApp(ctx context.Context, id int64, p AppPatch) (App, error) {
@@ -263,9 +265,12 @@ func (s *Store) UpdateApp(ctx context.Context, id int64, p AppPatch) (App, error
 		if p.StartCmd != nil {
 			a.StartCmd = *p.StartCmd
 		}
+		if p.RegistryCredentialID != nil {
+			a.RegistryCredentialID = *p.RegistryCredentialID
+		}
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE apps SET java_version=?, jvm_opts=?, internal_port=?, memory_mb=?, ip_access=?, deploy_mode=?, disk_mb=?, folders=?, start_cmd=? WHERE id=?`,
-			a.JavaVersion, a.JVMOpts, a.InternalPort, a.MemoryMB, a.IPAccess, a.DeployMode, a.DiskMB, encodeFolders(a.Folders), encodeCmd(a.StartCmd), id); err != nil {
+			`UPDATE apps SET java_version=?, jvm_opts=?, internal_port=?, memory_mb=?, ip_access=?, deploy_mode=?, disk_mb=?, folders=?, start_cmd=?, registry_credential_id=? WHERE id=?`,
+			a.JavaVersion, a.JVMOpts, a.InternalPort, a.MemoryMB, a.IPAccess, a.DeployMode, a.DiskMB, encodeFolders(a.Folders), encodeCmd(a.StartCmd), a.RegistryCredentialID, id); err != nil {
 			return fmt.Errorf("update app: %w", err)
 		}
 		out = a

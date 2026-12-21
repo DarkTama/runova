@@ -74,6 +74,19 @@ func (s *Store) RegistryCredential(ctx context.Context, id, userID int64) (Regis
 	return c, notFound(err, "registry credential")
 }
 
+// UpdateRegistryCredential replaces the username and sealed token of the
+// user's credential; another user's is ErrNotFound.
+func (s *Store) UpdateRegistryCredential(ctx context.Context, id, userID int64, username, tokenEnc string) (RegistryCredential, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE registry_credentials SET username = ?, token_enc = ? WHERE id = ? AND user_id = ?`, username, tokenEnc, id, userID)
+	if err != nil {
+		return RegistryCredential{}, fmt.Errorf("update registry credential: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return RegistryCredential{}, notFound(sql.ErrNoRows, "registry credential")
+	}
+	return s.RegistryCredential(ctx, id, userID)
+}
+
 // DeleteRegistryCredential removes the credential; while apps still use it the
 // error names them and nothing is deleted.
 func (s *Store) DeleteRegistryCredential(ctx context.Context, id, userID int64) error {

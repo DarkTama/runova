@@ -52,6 +52,7 @@ const (
 	ActFileDownload    = "file.download"
 	ActRegistryAdd     = "registry.add"
 	ActRegistryDelete  = "registry.delete"
+	ActRegistryUpdate  = "registry.update"
 	ActLogView         = "log.view"
 )
 

@@ -26,6 +26,14 @@ type hookEngine struct {
 	docker.Engine
 	distribution func(ctx context.Context, ref string, auth docker.RegistryAuth) (docker.DistributionInfo, error)
 	exec         func() (docker.ExecSession, error)
+	pull         func(auth docker.RegistryAuth)
+}
+
+func (h *hookEngine) PullImageWith(ctx context.Context, ref string, o docker.PullOptions) error {
+	if h.pull != nil {
+		h.pull(o.Auth)
+	}
+	return h.Engine.PullImageWith(ctx, ref, o)
 }
 
 func (h *hookEngine) Distribution(ctx context.Context, ref string, auth docker.RegistryAuth) (docker.DistributionInfo, error) {

@@ -15,6 +15,7 @@ const credNotFound = "Kredensial registry tidak ditemukan"
 func (s *server) registryRoutes(mux *http.ServeMux, user func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("GET /api/registry-credentials", user(s.listCredentials))
 	mux.HandleFunc("POST /api/registry-credentials", user(s.addCredential))
+	mux.HandleFunc("PUT /api/registry-credentials/{id}", user(s.updateCredential))
 	mux.HandleFunc("DELETE /api/registry-credentials/{id}", user(s.deleteCredential))
 }
 
@@ -91,6 +92,42 @@ func (s *server) addCredential(w http.ResponseWriter, r *http.Request) {
 	}
 	s.record(r, u, store.ActRegistryAdd, host, c.Username)
 	writeJSON(w, http.StatusCreated, viewOf(c))
+}
+
+// updateCredential replaces the username and token of the user's own credential,
+// so an expired token can be renewed while apps still use the login.
+func (s *server) updateCredential(w http.ResponseWriter, r *http.Request) {
+	u := auth.FromContext(r.Context())
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusNotFound, credNotFound)
+		return
+	}
+	var in struct{ Username, Token string }
+	if !decode(w, r, &in) {
+		return
+	}
+	in.Username = strings.TrimSpace(in.Username)
+	if in.Username == "" || in.Token == "" || len(in.Username) > 255 || len(in.Token) > 4096 {
+		writeError(w, http.StatusBadRequest, "Username dan token wajib diisi")
+		return
+	}
+	enc, err := s.apps.Box.Seal([]byte(in.Token))
+	if err != nil {
+		serverError(w, r, errors.New("seal registry token"))
+		return
+	}
+	c, err := s.store.UpdateRegistryCredential(r.Context(), id, u.ID, in.Username, enc)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, credNotFound)
+		return
+	}
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	s.record(r, u, store.ActRegistryUpdate, c.Host, c.Username)
+	writeJSON(w, http.StatusOK, viewOf(c))
 }
 
 func (s *server) deleteCredential(w http.ResponseWriter, r *http.Request) {
