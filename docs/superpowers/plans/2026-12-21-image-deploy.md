@@ -50,7 +50,7 @@
   - `func Match(patterns []string, r Ref) bool`: pola dinormalisasi lewat aturan yang sama; `*` cocok dengan apa pun kecuali `/`; pola tanpa tag cocok dengan semua tag dan digest; pola dengan tag hanya cocok dengan tag itu.
   - `func ValidPattern(p string) error`
 
-- [ ] **Step 1: Write the failing tests** `TestParse` (tabel) dan `TestMatch` (tabel), minimal:
+- [x] **Step 1: Write the failing tests** `TestParse` (tabel) dan `TestMatch` (tabel), minimal:
   - `Parse("nginx")` → `{docker.io, library/nginx, latest, ""}`
   - `Parse(" ghcr.io/darktama/nineguard:v1.1.0 ")` → `{ghcr.io, darktama/nineguard, v1.1.0, ""}`
   - `Parse("ghcr.io/a/b@sha256:<64 hex>")` → Digest terisi, Tag kosong
@@ -58,10 +58,10 @@
   - `Match(["ghcr.io/kantor/*"], ghcr.io/kantor/app:1)` true; `ghcr.io/kantor/a/b` false; `ghcr.io/kantorx/a` false
   - `Match(["ghcr.io/darktama/nineguard"], ...:v1.1.0)` true; `Match(["ghcr.io/x/y:1"], ...:2)` false
   - `Match(["nginx"], Parse("docker.io/library/nginx:1.27"))` true; `Match(nil, any)` false
-- [ ] **Step 2: Run** `go test ./internal/imageref/` → FAIL (package tidak ada)
-- [ ] **Step 3: Implement** fungsi-fungsi di atas di `internal/imageref/imageref.go`. Pencocokan per segmen `/`, dengan `path.Match` per segmen.
-- [ ] **Step 4: Run** `go test ./internal/imageref/` → PASS
-- [ ] **Step 5: Commit** `feat(imageref): parse image references and match the allowlist`
+- [x] **Step 2: Run** `go test ./internal/imageref/` → FAIL (package tidak ada)
+- [x] **Step 3: Implement** fungsi-fungsi di atas di `internal/imageref/imageref.go`. Pencocokan per segmen `/`, dengan `path.Match` per segmen.
+- [x] **Step 4: Run** `go test ./internal/imageref/` → PASS
+- [x] **Step 5: Commit** `feat(imageref): parse image references and match the allowlist`
 
 ### Task 2: Setelan, runtime `image`, dan `runova panel set --images`
 
