@@ -165,7 +165,7 @@
   - `func SplitCommand(s string) ([]string, error)`: kata dipisah spasi, kutip tunggal/ganda mengelompokkan, tanpa ekspansi; kutip tidak tertutup → error
   - `func requireImageFolders(kind artifact.Kind, report artifact.Report, list []folders.Folder, raw []string) error`: untuk image, tolak path mentah yang tidak diawali `/` dengan pesan "App image: tulis path absolut, misalnya /app/data atau /data/storage", dan tolak bila folder `Required` hilang
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `TestImageReportNineguard`: config `User "10001:10001"`, `ExposedPorts ["8080/tcp"]`, `Volumes ["/data"]`, `Env ["NINEGUARD_PORT=8080","NINEGUARD_AUTH_ENABLED=true"]` → `Port 8080`, tanpa folder (karena `/data`), env berisi dua nama, `Warnings` kosong, `Language` docker
   - `TestImageReport9router`: `User ""`, `ExposedPorts ["20128/tcp"]`, `Entrypoint ["/entrypoint.sh"]`, `Cmd ["node","custom-server.js"]` → `Port 20128`, satu warning root, Entrypoint/Cmd tersalin
   - Tanpa `ExposedPorts` → `Port 8080`, `PortSource "bawaan"`; dua port `["9000/tcp","3000/tcp","53/udp"]` → 3000
@@ -173,10 +173,10 @@
   - Env bernama `API_KEY_SECRET` bertanda rahasia
   - `TestSplitCommand`: `node custom-server.js`; `sh -c 'echo "a b"'` → `["sh","-c","echo \"a b\""]`; `"a 'b"` → error; string kosong → nil
   - `TestRequireImageFolders`: `storage` ditolak; `/app/data` dan `/data/storage` diterima; folder required yang hilang ditolak
-- [ ] **Step 2: Run** `go test ./internal/apps/ -run 'ImageReport|SplitCommand|RequireImageFolders'` → FAIL
-- [ ] **Step 3: Implement**. Nilai bawaan env image diisi ke `EnvVar.Default` yang sudah ada, hanya untuk nama yang bukan rahasia; untuk rahasia `Default` kosong. Catatan: `folders.Parse` hanya memblokir `/app` persis (`blockedExact`), jadi `/app/data` sudah lolos tanpa perubahan di `internal/folders`; `folders.Check(list, "")` melewati cek file artefak.
-- [ ] **Step 4: Run** → PASS
-- [ ] **Step 5: Commit** `feat(apps): image reports, start commands and absolute folders for image apps`
+- [x] **Step 2: Run** `go test ./internal/apps/ -run 'ImageReport|SplitCommand|RequireImageFolders'` → FAIL
+- [x] **Step 3: Implement**. Nilai bawaan env image diisi ke `EnvVar.Default` yang sudah ada, hanya untuk nama yang bukan rahasia; untuk rahasia `Default` kosong. Catatan: `folders.Parse` hanya memblokir `/app` persis (`blockedExact`), jadi `/app/data` sudah lolos tanpa perubahan di `internal/folders`; `folders.Check(list, "")` melewati cek file artefak.
+- [x] **Step 4: Run** → PASS
+- [x] **Step 5: Commit** `feat(apps): image reports, start commands and absolute folders for image apps`
 
 ### Task 6: Memeriksa image (`Service.InspectImage`)
 
