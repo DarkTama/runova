@@ -13,7 +13,7 @@ import { renderApp } from "/assets/js/pages/app.js";
 import { renderDatabases } from "/assets/js/pages/databases.js";
 import { renderActivity } from "/assets/js/pages/activity.js";
 import { renderUsers } from "/assets/js/pages/users.js";
-import { renderUser } from "/assets/js/pages/user.js";
+import { renderUser, renderAccount } from "/assets/js/pages/user.js";
 import { renderServer } from "/assets/js/pages/server.js";
 
 const root = document.getElementById("root");
@@ -24,6 +24,7 @@ const SESSION_ENDED = "Sesi berakhir, silakan masuk lagi";
 route("/", () => {}, { redirect: DEFAULT_ROUTE });
 route("/apps", renderApps, { view: "apps", crumb: [["package", "Aplikasi", "/apps"]] });
 route("/apps/:id/:tab?/:sub?", renderApp, { view: "app" });
+route("/account", renderAccount, { view: "account", crumb: [["container", "Registry", "/account"]] });
 route("/deploy", renderDeploy, { view: "new", crumb: [["package", "Aplikasi", "/apps"], ["cloud-upload", "Deploy baru", "/deploy"]] });
 route("/databases", renderDatabases, { view: "db", crumb: [["database", "Database", "/databases"]] });
 route("/activity", renderActivity, { view: "activity", crumb: [["history", "Aktivitas", "/activity"]] });

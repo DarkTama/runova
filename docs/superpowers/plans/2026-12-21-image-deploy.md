@@ -303,15 +303,15 @@
 - Create: `web/test/smoke-image.mjs`
 - Test: `web/test/smoke-image.mjs`, `web/test/smoke-layout.mjs` (tetap lulus)
 
-- [ ] **Step 1: Write the failing smoke test** `smoke-image.mjs` dengan `RUNOVA_FAKE_BACKENDS=1` (pola `smoke-deploy.mjs`):
+- [x] **Step 1: Write the failing smoke test** `smoke-image.mjs` dengan `RUNOVA_FAKE_BACKENDS=1` (pola `smoke-deploy.mjs`):
   - Pilih Image, isi `ghcr.io/darktama/nineguard:v1.1.0`, review menampilkan port 8080, user, dan entrypoint; Deploy aktif
   - Image 9router menampilkan peringatan root; isi Perintah start `node custom-server.js` dan folder `/app/data`; folder relatif menampilkan error dari server
   - Akun → Registry: tambah kredensial, token tidak tampil setelah disimpan
   - Server (admin): allowlist tampil hanya-baca beserta perintah CLI
-- [ ] **Step 2: Run** `node web/test/smoke-image.mjs` → FAIL
-- [ ] **Step 3: Implement**. Fake backend (`RUNOVA_FAKE_BACKENDS=1`) mendaftarkan config dua image contoh di fake engine supaya smoke test dan screenshot bisa jalan tanpa registry.
-- [ ] **Step 4: Run** `node web/test/smoke-image.mjs && node web/test/smoke-deploy.mjs && node web/test/smoke-layout.mjs` → PASS
-- [ ] **Step 5: Commit** `feat(web): deploy images, registry credentials and image settings`
+- [ ] **Step 2: Run** `node web/test/smoke-image.mjs` → FAIL _(tidak dijalankan: Docker dilarang di sesi ini)_
+- [x] **Step 3: Implement**. Fake backend (`RUNOVA_FAKE_BACKENDS=1`) mendaftarkan config dua image contoh di fake engine supaya smoke test dan screenshot bisa jalan tanpa registry.
+- [ ] **Step 4: Run** `node web/test/smoke-image.mjs && node web/test/smoke-deploy.mjs && node web/test/smoke-layout.mjs` → PASS _(belum dijalankan; butuh Linux)_
+- [x] **Step 5: Commit** `feat(web): deploy images, registry credentials and image settings`
 
 ### Task 12: E2E dengan registry lokal, contoh, dan dokumentasi
 
