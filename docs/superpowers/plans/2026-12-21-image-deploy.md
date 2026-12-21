@@ -120,7 +120,7 @@
 - [x] **Step 3: Implement** di `client.go` dan `types.go`; update fake supaya `go build ./...` lulus.
 - [x] **Step 4: Run** `go test ./internal/docker/... && go vet ./...` → PASS
 - [x] **Step 5: Write integration test** `TestIntegrationNonRootPort80` (dengan `RUNOVA_DOCKER_TEST=1`): container `alpine` sebagai `100001:100001`, `ReadOnly`, menjalankan `nc -l -p 80` → port terbuka. Bila gagal di Docker target, tambahkan `Sysctls map[string]string` di `ContainerSpec` dengan `net.ipv4.ip_unprivileged_port_start=0` untuk app image dan catat di spec.
-- [ ] **Step 6: Run** `RUNOVA_DOCKER_TEST=1 go test ./internal/docker/ -run Integration` → PASS (di mesin dengan Docker)
+- [x] **Step 6: Run** `RUNOVA_DOCKER_TEST=1 go test ./internal/docker/ -run Integration` → PASS (di mesin dengan Docker). Dicek manual di Docker 27.5.1: container `alpine` sebagai `100001:100001`, read-only, `nc -l -p 80` terbuka; `ip_unprivileged_port_start` di container sudah 0, jadi `Sysctls` tidak perlu.
 - [x] **Step 7: Commit** `feat(docker): registry distribution, authenticated pull with a size limit, image inspect and remove`
 
 ### Task 4: Skema data dan kredensial registry
