@@ -73,10 +73,10 @@ func TestImageReportPorts(t *testing.T) {
 }
 
 func TestImageReportFolders(t *testing.T) {
-	cfg := docker.ImageConfig{User: "1", Volumes: []string{"/var/lib/app", "/data/x"}}
+	cfg := docker.ImageConfig{User: "1", Volumes: []string{"/data", "/data/x", "/var/lib/app"}}
 	r := imageReport(mustRef(t, "nginx"), "sha256:d", cfg)
-	if len(r.Folders) != 1 || r.Folders[0].Path != "/var/lib/app" || !r.Folders[0].Required {
-		t.Fatalf("folders = %+v", r.Folders)
+	if len(r.Folders) != 2 || r.Folders[0].Path != "x" || r.Folders[1].Path != "/var/lib/app" || !r.Folders[0].Required || !r.Folders[1].Required {
+		t.Fatalf("folders = %+v, want required x and /var/lib/app", r.Folders)
 	}
 	r = imageReport(mustRef(t, "nginx"), "sha256:d", docker.ImageConfig{User: "1", Volumes: []string{"/etc/app"}})
 	if len(r.Problems) != 1 || !strings.Contains(r.Problems[0], "/etc/app") {

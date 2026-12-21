@@ -2,6 +2,7 @@ package apps
 
 import (
 	"cmp"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -113,6 +114,15 @@ func (s *Service) ContainerSpec(app store.App, user store.User, d store.Deployme
 		// No artifact: the image brings its own program. A start command
 		// replaces the image's entrypoint (argv[0]) and command (the rest).
 		cmd, binds = nil, binds[1:]
+		// A folder inside the workspace (/data/x) is bound at its exact path too:
+		// Docker would otherwise mount an anonymous volume there for an image
+		// VOLUME /data/x, outside the disk quota and lost on every deploy.
+		// ensureWorkspace has created and chowned the source.
+		for _, f := range app.Folders {
+			if !f.Mount() {
+				binds = append(binds, filepath.Join(s.appDataDir(user.Username, app.Name), f.Dir)+":"+f.ContainerPath())
+			}
+		}
 		if len(d.StartCmd) > 0 {
 			entrypoint, cmd = d.StartCmd[:1], d.StartCmd[1:]
 			if len(cmd) == 0 {

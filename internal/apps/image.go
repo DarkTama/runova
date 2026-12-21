@@ -63,7 +63,10 @@ func imageReport(ref imageref.Ref, digest string, cfg docker.ImageConfig) artifa
 	}
 	slices.SortFunc(r.Env, func(a, b artifact.EnvVar) int { return strings.Compare(a.Name, b.Name) })
 	for _, v := range cfg.Volumes {
-		if v == folders.DataMount || strings.HasPrefix(v, folders.DataMount+"/") {
+		// Only /data itself is bound already. Docker adds an anonymous volume
+		// for every other VOLUME path without a mount at that exact path, also
+		// under /data, so those become saved folders too.
+		if v == folders.DataMount {
 			continue
 		}
 		f, err := folders.Parse(v)

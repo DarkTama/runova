@@ -366,6 +366,17 @@ func TestContainerSpecImage(t *testing.T) {
 		t.Errorf("env = %v, want %v (no SERVER_PORT)", spec.Env, wantEnv)
 	}
 
+	// An image VOLUME /data/x needs a mount at exactly /data/x.
+	app.Folders = []folders.Folder{{Path: "x", Dir: "x"}, {Path: "/var/lib/app", Dir: "app"}}
+	spec = e.svc.ContainerSpec(app, owner, imageDeployment(), nil, nil)
+	if !slices.Contains(spec.Binds, e.svc.DataDir+"/data/budi/nine/x:/data/x") || !slices.Contains(spec.Binds, e.svc.DataDir+"/mounts/budi/nine/app:/var/lib/app") {
+		t.Errorf("binds = %v, want a bind at exactly /data/x and one at /var/lib/app", spec.Binds)
+	}
+	if spec.User != "100002:100002" || !spec.ReadOnly || spec.MemoryBytes <= 0 {
+		t.Errorf("limits lost: %+v", spec)
+	}
+	app.Folders = nil
+
 	d := imageDeployment("node", "custom-server.js")
 	d.Report.WorkingDir = "/srv/app"
 	spec = e.svc.ContainerSpec(app, owner, d, nil, nil)
