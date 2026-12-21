@@ -259,17 +259,17 @@
 **Interfaces:**
 - Produces: `func imageHint(lines []docker.LogLine, report artifact.Report) (title, hint string, ok bool)`
 
-- [ ] **Step 1: Write the failing tests** (tabel; app `KindImage`):
+- [x] **Step 1: Write the failing tests** (tabel; app `KindImage`):
   - Log `su-exec: setgroups: Operation not permitted` → judul "Entrypoint image butuh root", hint memuat "Perintah start" dan CMD image `node custom-server.js`
   - Log `Error: EACCES: permission denied, mkdir '/app/data/db'` → hint memuat `/app/data` sebagai saran folder tersimpan
   - Log `Read-only file system` dengan path `/var/cache/x` → hint folder tersimpan `/var/cache/x`
   - Log yang tidak cocok → diagnosis lama tidak berubah
   - Kegagalan stepImage untuk app image → judul "Image tidak bisa diunduh dari registry", bukan teks Docker Hub runtime
   - App jar dengan log `Permission denied` → diagnosis lama (tidak terpengaruh)
-- [ ] **Step 2: Run** `go test ./internal/apps/ -run 'Diagnos|ImageHint'` → FAIL
-- [ ] **Step 3: Implement** `imageHint`. Path diambil dengan regex sederhana dari kutipan atau setelah koma; folder yang disarankan adalah direktori induk terdekat yang lolos `folders.Parse`.
-- [ ] **Step 4: Run** → PASS
-- [ ] **Step 5: Commit** `feat(apps): explain image apps that need root or write outside saved folders`
+- [x] **Step 2: Run** `go test ./internal/apps/ -run 'Diagnos|ImageHint'` → FAIL
+- [x] **Step 3: Implement** `imageHint`. Path diambil dengan regex sederhana dari kutipan atau setelah koma; folder yang disarankan adalah direktori induk terdekat yang lolos `folders.Parse`.
+- [x] **Step 4: Run** → PASS
+- [x] **Step 5: Commit** `feat(apps): explain image apps that need root or write outside saved folders`
 
 ### Task 10: API
 
