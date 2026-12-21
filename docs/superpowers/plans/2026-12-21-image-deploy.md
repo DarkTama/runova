@@ -240,15 +240,15 @@
 - Consumes: `Store.ImageRefsInUse`, `Engine.RemoveImage`
 - Produces: `const keepImages = 3`; `func (s *Service) RemoveUnusedImages(ctx context.Context, candidates []string)` (hapus kandidat yang tidak ada di `ImageRefsInUse(ctx, keepImages)`; error dari Engine hanya di-log debug)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - Deploy keempat app image → image deployment pertama dihapus; tiga terakhir tidak
   - Dua app memakai digest yang sama; prune app A tidak menghapusnya selama app B memakainya (Review Focus 2)
   - Menghapus unggahan image dan unggahan image yang kedaluwarsa → image-nya dihapus bila tidak dipakai; dipakai deployment → tidak
   - `RemoveImage` gagal (image dipakai container) → tidak ada error ke pemanggil
-- [ ] **Step 2: Run** → FAIL
-- [ ] **Step 3: Implement**; `prune` mengumpulkan `repo@digest` dari deployment yang dihapus dan memanggil `RemoveUnusedImages`.
-- [ ] **Step 4: Run** `go test ./internal/apps/ ./internal/api/` → PASS
-- [ ] **Step 5: Commit** `feat(apps): remove images no kept deployment or upload uses`
+- [x] **Step 2: Run** → FAIL
+- [x] **Step 3: Implement**; `prune` mengumpulkan `repo@digest` dari deployment yang dihapus dan memanggil `RemoveUnusedImages`.
+- [x] **Step 4: Run** `go test ./internal/apps/ ./internal/api/` → PASS
+- [x] **Step 5: Commit** `feat(apps): remove images no kept deployment or upload uses`
 
 ### Task 9: Diagnosis kegagalan app image
 

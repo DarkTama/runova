@@ -24,8 +24,8 @@ const (
 	imageDefaultPort = 8080
 	imagePlatform    = "linux/amd64"
 	imagePullTimeout = 10 * time.Minute
-	// imageKeep is how many deployments per app keep their image on the server.
-	imageKeep = 3
+	// keepImages is how many deployments per app keep their image on the server.
+	keepImages = 3
 )
 
 // imageEnvSkip are variables every image carries that are no app setting.
@@ -310,26 +310,56 @@ func (s *Service) InspectImage(ctx context.Context, user store.User, raw string,
 			slog.Warn("replace image upload", "upload", o.ID, "err", err)
 			continue
 		}
-		if r, err := imageref.Parse(o.Report.ImageRef); err == nil && o.Report.Digest != "" {
-			s.dropImage(ctx, r.Pinned(o.Report.Digest))
-		}
+		s.dropImage(ctx, UploadImage(o))
 	}
 	return up, nil
 }
 
-// dropImage removes a pulled image nothing uses any more (no recent deployment,
-// no waiting upload). Failure is only logged: the image is disk, not state.
-func (s *Service) dropImage(ctx context.Context, pinned string) {
+// pinnedImage is the repo@digest a deployment or upload runs; empty for a
+// record without an image.
+func pinnedImage(ref, digest string) string {
+	r, err := imageref.Parse(ref)
+	if err != nil || digest == "" {
+		return ""
+	}
+	return r.Pinned(digest)
+}
+
+// UploadImage is the repo@digest of an image upload; empty for other uploads.
+func UploadImage(up store.Upload) string {
+	if up.Report.Kind != artifact.KindImage {
+		return ""
+	}
+	return pinnedImage(up.Report.ImageRef, up.Report.Digest)
+}
+
+// RemoveUnusedImages removes the candidate images (repo@digest) that no kept
+// deployment of any app, no app's current deployment and no waiting upload
+// uses. Call it after the row that used the image is gone. Failure is only
+// logged: the image is disk, not state, and Docker refuses to remove one a
+// container still uses.
+func (s *Service) RemoveUnusedImages(ctx context.Context, candidates []string) {
+	if len(candidates) == 0 {
+		return
+	}
 	ctx = context.WithoutCancel(ctx)
-	inUse, err := s.Store.ImageRefsInUse(ctx, imageKeep)
+	inUse, err := s.Store.ImageRefsInUse(ctx, keepImages)
 	if err != nil {
-		slog.Warn("check image in use", "image", pinned, "err", err)
+		slog.Warn("check images in use", "err", err)
 		return
 	}
-	if inUse[pinned] {
-		return
+	done := map[string]bool{}
+	for _, pinned := range candidates {
+		if pinned == "" || inUse[pinned] || done[pinned] {
+			continue
+		}
+		done[pinned] = true
+		if err := s.Engine.RemoveImage(ctx, pinned); err != nil && !errors.Is(err, docker.ErrNotFound) {
+			slog.Debug("remove image", "image", pinned, "err", err)
+		}
 	}
-	if err := s.Engine.RemoveImage(ctx, pinned); err != nil && !errors.Is(err, docker.ErrNotFound) {
-		slog.Warn("remove image", "image", pinned, "err", err)
-	}
+}
+
+func (s *Service) dropImage(ctx context.Context, pinned string) {
+	s.RemoveUnusedImages(ctx, []string{pinned})
 }

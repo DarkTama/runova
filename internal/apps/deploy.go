@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -524,14 +525,13 @@ func tailText(lines []docker.LogLine, n int) string {
 	return strings.Join(out, "\n")
 }
 
-// prune keeps the newest deployments and deletes the files of the rest.
+// prune keeps the newest deployments and deletes the files of the rest. The
+// images of this app's deployments beyond the newest keepImages go too, unless
+// another app, a current deployment or a waiting upload still uses them.
 func (s *Service) prune(ctx context.Context, appID int64) {
 	removed, err := s.Store.PruneDeployments(ctx, appID, keepDeployments)
 	if err != nil {
 		slog.Error("prune deployments", "app", appID, "err", err)
-		return
-	}
-	if len(removed) == 0 {
 		return
 	}
 	remaining, err := s.Store.Deployments(ctx, appID)
@@ -539,7 +539,14 @@ func (s *Service) prune(ctx context.Context, appID int64) {
 		slog.Error("list deployments", "app", appID, "err", err)
 		return
 	}
-	s.removeArtifacts(removed, remaining)
+	if len(removed) > 0 {
+		s.removeArtifacts(removed, remaining)
+	}
+	var images []string
+	for _, d := range slices.Concat(removed, remaining) {
+		images = append(images, pinnedImage(d.ImageRef, d.ImageDigest))
+	}
+	s.RemoveUnusedImages(ctx, images)
 }
 
 // cloneDeployment inserts a pending deployment that reuses src's artifact,

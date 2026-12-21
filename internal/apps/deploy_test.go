@@ -3,6 +3,7 @@ package apps_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strconv"
@@ -583,4 +584,153 @@ func TestDeployImageCredentialGone(t *testing.T) {
 	if len(e.engine.CallsWithPrefix("pull ")) != before {
 		t.Error("pulled an image that was already there")
 	}
+}
+
+const (
+	digC = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	digD = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+)
+
+const imgRepo = "ghcr.io/kantor/app"
+
+// deployVersion inspects repo:tag (registered as digest), makes it a new
+// version of app and deploys it.
+func (e *imageEnv) deployVersion(app store.App, tag, digest string) string {
+	e.t.Helper()
+	ctx := context.Background()
+	pinned := e.register(imgRepo, tag, digest, amd64, nineguardCfg)
+	up, err := e.svc.InspectImage(ctx, e.user, imgRepo+":"+tag, nil, nil)
+	if err != nil {
+		e.t.Fatalf("InspectImage %s: %v", tag, err)
+	}
+	d, err := e.svc.NewVersion(ctx, e.user, app.ID, up.ID)
+	if err != nil {
+		e.t.Fatalf("NewVersion %s: %v", tag, err)
+	}
+	if err := e.svc.Deploy(ctx, e.user, app.ID, d.ID); err != nil {
+		e.t.Fatalf("Deploy %s: %v", tag, err)
+	}
+	return pinned
+}
+
+func TestPruneKeepsTheLastThreeImages(t *testing.T) {
+	ctx := context.Background()
+	e, app, d := imageDeployEnv(t, apps.CreateInput{})
+	pinnedA := imgRepo + "@" + digA
+	if err := e.svc.Deploy(ctx, e.user, app.ID, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.deployVersion(app, "v2", digB)
+	e.deployVersion(app, "v3", digC)
+	if r := e.engine.Removed(); len(r) != 0 {
+		t.Fatalf("removed after three deployments = %v", r)
+	}
+	e.deployVersion(app, "v4", digD)
+	if r := e.engine.Removed(); !slices.Equal(r, []string{pinnedA}) {
+		t.Fatalf("removed after the fourth deployment = %v, want only %s", r, pinnedA)
+	}
+	for _, dig := range []string{digB, digC, digD} {
+		if ok, _ := e.engine.ImageExists(ctx, imgRepo+"@"+dig); !ok {
+			t.Errorf("%s was removed but is one of the last three", dig)
+		}
+	}
+}
+
+// Review Focus 2: pruning one app never takes an image another app, a current
+// deployment or a waiting upload still uses.
+func TestPruneSharedImageSurvives(t *testing.T) {
+	ctx := context.Background()
+	e, appA, d := imageDeployEnv(t, apps.CreateInput{})
+	pinnedA := imgRepo + "@" + digA
+
+	// App B runs the very same digest.
+	upB, err := e.svc.InspectImage(ctx, e.user, imgRepo+":v1", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appB, dB, err := e.svc.Create(ctx, e.user, apps.CreateInput{UploadID: upB.ID, Name: "other", MemoryMB: 256})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Deploy(ctx, e.user, appB.ID, dB.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// App A moves on until digA falls out of its last three.
+	if err := e.svc.Deploy(ctx, e.user, appA.ID, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.deployVersion(appA, "v2", digB)
+	e.deployVersion(appA, "v3", digC)
+	e.deployVersion(appA, "v4", digD)
+	for _, r := range e.engine.Removed() {
+		if r == pinnedA {
+			t.Fatalf("%s removed although app B still runs it: %v", pinnedA, e.engine.Removed())
+		}
+	}
+
+	// A waiting upload keeps an image no deployment uses.
+	pinnedE := e.register(imgRepo, "v5", "sha256:"+strings.Repeat("e", 64), amd64, nineguardCfg)
+	if _, err := e.svc.InspectImage(ctx, e.user, imgRepo+":v5", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.RemoveUnusedImages(ctx, []string{pinnedE})
+	if ok, _ := e.engine.ImageExists(ctx, pinnedE); !ok {
+		t.Errorf("%s removed although an upload is waiting to deploy it", pinnedE)
+	}
+
+	// Once app B is gone nothing uses digA, and a candidate list with it removes it.
+	if err := e.store.DeleteApp(ctx, appB.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.RemoveUnusedImages(ctx, []string{pinnedA, pinnedA})
+	if r := e.engine.Removed(); !slices.Equal(r, []string{pinnedA}) {
+		t.Errorf("removed = %v, want %s once", r, pinnedA)
+	}
+}
+
+// An app's current deployment keeps its image even when it is older than the
+// newest three (the later deployments failed or never ran).
+func TestRemoveUnusedImagesKeepsCurrentDeployment(t *testing.T) {
+	ctx := context.Background()
+	e, app, d := imageDeployEnv(t, apps.CreateInput{})
+	pinnedA := imgRepo + "@" + digA
+	if err := e.svc.Deploy(ctx, e.user, app.ID, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	for i, dig := range []string{digB, digC, digD} {
+		tag := fmt.Sprintf("v%d", i+2)
+		e.register(imgRepo, tag, dig, amd64, nineguardCfg)
+		up, err := e.svc.InspectImage(ctx, e.user, imgRepo+":"+tag, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.svc.NewVersion(ctx, e.user, app.ID, up.ID); err != nil { // pending, never deployed
+			t.Fatal(err)
+		}
+	}
+	e.svc.RemoveUnusedImages(ctx, []string{pinnedA})
+	if ok, _ := e.engine.ImageExists(ctx, pinnedA); !ok || len(e.engine.Removed()) != 0 {
+		t.Errorf("current deployment's image removed: %v", e.engine.Removed())
+	}
+}
+
+// removeFails is an engine whose RemoveImage always errors (the image is used by a container).
+type removeFails struct{ docker.Engine }
+
+func (removeFails) RemoveImage(context.Context, string) error {
+	return errors.New("conflict: image is being used by running container")
+}
+
+func TestRemoveUnusedImagesIgnoresEngineError(t *testing.T) {
+	ctx := context.Background()
+	e, app, d := imageDeployEnv(t, apps.CreateInput{})
+	if err := e.svc.Deploy(ctx, e.user, app.ID, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.Engine = removeFails{e.svc.Engine}
+	e.svc.RemoveUnusedImages(ctx, []string{"ghcr.io/kantor/other@" + digB}) // must neither panic nor report
+	e.deployVersion(app, "v2", digB)
+	e.deployVersion(app, "v3", digC)
+	e.deployVersion(app, "v4", digD) // prunes digA; the failed removal does not fail the deploy
 }
