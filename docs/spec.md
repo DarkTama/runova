@@ -87,16 +87,17 @@ Semua setelan lain (kuota bawaan, batas unggahan, rentang port, runtime yang dii
 |---|---|
 | Batas ukuran unggahan | 500 MB |
 | Rentang port akses IP | 20000–20999 |
-| Runtime diizinkan | Java 8, 11, 17, 21, 25; binary statis; binary glibc |
+| Runtime diizinkan | Java 8, 11, 17, 21, 25; binary statis; binary glibc; image Docker (mati secara bawaan) |
 | IP publik server | kosong (panduan domain hanya menawarkan Cloudflare Tunnel) |
 
 ## 4. Membaca artefak
 
-Unggahan diterima sebagai salah satu dari:
+Unggahan diterima sebagai salah satu dari (butir 4 bukan file):
 
 1. `.jar`
 2. binary ELF
 3. `.tar.gz` berisi tepat satu artefak (1 atau 2) di akarnya, opsional `.env.example`
+4. **Image Docker** dari registry, bukan unggahan file: `POST /api/images/inspect` `{ref, credential_id?}` menarik image berdasarkan digest dan menyimpan hasil periksa sebagai unggahan tanpa file (laporan `kind: image`: `image_ref`, `digest`, `image_user`, `working_dir`, `entrypoint`, `cmd`, folder `VOLUME`, peringatan). Hanya `linux/amd64`; ukuran maksimal `image_max_mb` (bawaan 2048); batas waktu periksa 10 menit; runtime `image` mati secara bawaan dan allowlist kosong menolak semuanya. Allowlist (`images_allowlist`) hanya diubah lewat `runova panel set --images`; pola `ghcr.io/kantor/*` cocok per segmen, `nginx` menjadi `docker.io/library/nginx:latest`.
 
 Deteksi:
 
@@ -131,6 +132,8 @@ Deteksi:
 - **Deploy:** mode *tanpa jeda* (bawaan: container baru jalan dan sehat dulu, lalu Caddy dialihkan, lalu container lama dihentikan) atau *stop-start* per aplikasi. Sehat = port internal menerima koneksi TCP (dan tidak langsung ditutup) dalam batas waktu: binary 60 detik; JAR 3 menit. JAR yang log-nya masih bertambah dan belum menulis `Started …` ditunggu terus sampai dua kali batas itu (6 menit); restart loop dan OOM tetap langsung gagal.
 - **Restart/Jalankan:** status "Memulai…" (`starting`) sampai port internal sehat dengan aturan yang sama, lalu "Berjalan"; bila tidak pernah sehat → "Gagal" dengan diagnosis di deployment aktif. Container tidak dihapus.
 - **Versi dan rollback:** 10 versi terakhir disimpan; kembalikan = deploy ulang versi lama dengan env saat itu.
+- **App image** (`App.Kind` = `image`): container menjalankan `repo@digest` dengan isolasi yang sama (user non-root numerik, batas memori, rootfs read-only); tidak ada artefak yang di-mount. `start_cmd` (satu baris, dipecah seperti kata shell) mengganti entrypoint dan cmd image; kosong = milik image. Folder tersimpan harus absolut dan memuat folder `VOLUME` image. Setiap deploy, versi baru, deploy ulang, dan rollback memeriksa lagi runtime dan allowlist, lalu menarik image berdasarkan digest (dengan login registry app) bila server tidak lagi memilikinya. Sehat = port internal menerima koneksi dalam 120 detik. Image disimpan untuk 3 deployment terakhir per app dan dihapus bila tidak dipakai app atau unggahan lain. Diagnosis berbahasa awam untuk entrypoint yang butuh root (`su-exec`, `gosu`) dan tulis ke luar folder tersimpan. Terminal membuka `/bin/sh` bila image punya, jika tidak "Image ini tidak punya shell".
+- **Login registry** (per pengguna, satu per host): `GET/POST /api/registry-credentials`, `PUT /api/registry-credentials/{id}` `{username, token}` (ganti token; Aktivitas `registry.update`), `DELETE /api/registry-credentials/{id}` (409 bila dipakai app). Token disimpan terenkripsi dan tidak pernah muncul di respons, log, Aktivitas, trace deploy, atau pesan error. `PATCH /api/apps/{id}` menerima `registry_credential_id` (`null` melepas; kredensial orang lain 404; host berbeda dari image 400), berlaku pada pull berikutnya tanpa deploy ulang.
 - **Server reboot:** Docker menghentikan container dengan SIGTERM; aplikasi yang keluar dengan kode 0 tidak dinyalakan lagi oleh `on-failure`. Saat Runova start, `Reconcile` menyalakan container yang berhenti bila status aplikasinya `running`/`starting` (satu per 5 detik, status `starting` lalu tunggu port seperti Jalankan, satu notifikasi dan satu entri aktivitas `autostart` per aplikasi). Aplikasi `stopped` (dihentikan pengguna atau keluar sendiri) dan `failed` tidak dinyalakan. Installer mengaktifkan `docker` dan `containerd` saat boot. Container tidak dibuat ulang; restart policy tetap `on-failure` (lihat `docs/superpowers/notes/reboot-autostart.md`).
 - **Crash:** Docker menjalankan ulang. Lebih dari 5 restart dalam 10 menit → status "Gagal", container dihentikan, notifikasi di panel (ikon lonceng). Email/Telegram tidak termasuk versi pertama.
 - **Log:** dari Docker (`json-file`, maks 3×10 MB per container), ditampilkan live di panel.

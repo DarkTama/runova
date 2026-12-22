@@ -21,9 +21,11 @@ Admins choose which runtimes are allowed on the server. Runova detects the file 
 | **JAR** | Java, Kotlin, Scala, Clojure, Groovy | Java 8, 11, 17, 21, 25 | `eclipse-temurin:<version>-jre` |
 | **Static binary** | Go, Rust (musl), Zig, Nim, Odin, V | – | `gcr.io/distroless/static-debian12` |
 | **glibc binary** | Rust, C, C++, .NET, Swift, Haskell, Crystal, Dart, OCaml, Bun, Deno | – | `ubuntu:26.04` |
+| **Docker image** | Anything published to a registry (off by default; admin allowlist) | Registry login for private images | The image itself, pinned by `repo@digest` |
 
 - `.jar` files have their bytecode version inspected. Java versions too old for the file cannot be selected, accompanied by an explanation.
 - Binaries are validated for format (must be Linux ELF) and architecture (must match the server). Windows `.exe` files or macOS binaries are rejected with clear error messages.
+- Docker images are checked in the registry (`linux/amd64` only, size limit `image_max_mb`) and run as `repo@digest` with the same isolation: non-root user, memory limit, read-only root filesystem. An image whose entrypoint needs root (`su-exec`, `gosu`) needs a start command. See `docs/examples/Dockerfile.runova`.
 
 ## How a deploy works
 

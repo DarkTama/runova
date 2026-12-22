@@ -61,6 +61,7 @@ type server struct {
 	stats    statsCache
 	health   Health
 	update   *update.Checker
+	inspects sync.Map // user ID → *inspectState of the image check in flight
 	views    sync.Map // "actor/app" → time.Time of the last recorded admin log view
 }
 
@@ -124,6 +125,8 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("POST /api/notifications/read", user(s.readNotifications))
 	if s.apps != nil {
 		s.appRoutes(mux, user)
+		s.imageRoutes(mux, user)
+		s.registryRoutes(mux, user)
 	}
 	if s.apps != nil {
 		s.hostingRoutes(mux, user, admin)

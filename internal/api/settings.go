@@ -24,13 +24,15 @@ func (s *server) putSettings(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &v) {
 		return
 	}
-	if err := v.Validate(); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
 	was, err := s.store.Settings(r.Context())
 	if err != nil {
 		serverError(w, r, err)
+		return
+	}
+	// The allowlist is a server-owner decision: only `runova panel set --images` changes it.
+	v.ImagesAllowlist = was.ImagesAllowlist
+	if err := v.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	panelChanged := false

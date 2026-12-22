@@ -21,9 +21,11 @@ Admin memilih runtime mana yang diizinkan di server. Runova mendeteksi jenis fil
 | **JAR** | Java, Kotlin, Scala, Clojure, Groovy | Java 8, 11, 17, 21, 25 | `eclipse-temurin:<versi>-jre` |
 | **Binary statis** | Go, Rust (musl), Zig, Nim, Odin, V | – | `gcr.io/distroless/static-debian12` |
 | **Binary glibc** | Rust, C, C++, .NET, Swift, Haskell, Crystal, Dart, OCaml, Bun, Deno | – | `ubuntu:26.04` |
+| **Docker image** | Apa pun yang dipublikasikan ke registry (mati secara bawaan; allowlist admin) | Login registry untuk image privat | Image itu sendiri, dikunci dengan `repo@digest` |
 
 - File `.jar` dibaca versi bytecode-nya. Versi Java yang terlalu lama untuk file itu tidak bisa dipilih, lengkap dengan alasannya.
 - Binary dicek formatnya (harus ELF Linux) dan arsitekturnya (harus sama dengan server). File `.exe` Windows atau binary macOS ditolak dengan pesan yang jelas.
+- Docker image diperiksa di registry (hanya `linux/amd64`, batas ukuran `image_max_mb`) dan dijalankan sebagai `repo@digest` dengan isolasi yang sama: user biasa, batas memori, rootfs read-only. Image yang entrypoint-nya butuh root (`su-exec`, `gosu`) perlu Perintah start. Lihat `docs/examples/Dockerfile.runova`.
 
 ## Cara kerja deploy
 

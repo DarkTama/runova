@@ -43,6 +43,9 @@ const usage = `Usage: runova <command>
   panel set --trusted-proxy <ip/cidr>
                                  trust X-Forwarded-For from a proxy in front of Runova, such as nginx
                                  (repeat for several; "" clears; may be combined with the other options)
+  panel set --images <pattern>[,<pattern>...]
+                                 image patterns users may deploy, such as ghcr.io/acme/*
+                                 ("" clears; may be combined with the other options)
 `
 
 // version is set at build time with -ldflags "-X main.version=<versi>".
@@ -174,7 +177,7 @@ func serve(cfg config.Config, stderr io.Writer) int {
 	go syncer.Run(ctx)
 	go svc.WatchDomains(ctx)
 	go svc.WatchDisk(ctx)
-	go cleanupLoop(ctx, st, cfg.DataDir)
+	go cleanupLoop(ctx, st, svc, cfg.DataDir)
 	go dbSvc.RunSchedule(ctx)
 	updates := newUpdateChecker(cfg, st)
 	go updates.Run(ctx)
@@ -234,7 +237,7 @@ func waitTimeout(wg *sync.WaitGroup, d time.Duration) bool {
 
 // cleanupLoop drops expired sessions, old login failures, expired uploads and
 // orphaned upload folders at start and then hourly.
-func cleanupLoop(ctx context.Context, st *store.Store, dataDir string) {
+func cleanupLoop(ctx context.Context, st *store.Store, svc *apps.Service, dataDir string) {
 	clean := func() {
 		now := time.Now()
 		if err := st.DeleteExpiredSessions(ctx, now.UnixMilli()); err != nil && ctx.Err() == nil {
@@ -243,7 +246,7 @@ func cleanupLoop(ctx context.Context, st *store.Store, dataDir string) {
 		if err := st.PruneLoginFailures(ctx, now.Add(-24*time.Hour).UnixMilli()); err != nil && ctx.Err() == nil {
 			slog.Error("prune login failures", "err", err)
 		}
-		if err := api.CleanupUploads(ctx, st, now); err != nil && ctx.Err() == nil {
+		if err := api.CleanupUploads(ctx, st, svc, now); err != nil && ctx.Err() == nil {
 			slog.Error("cleanup uploads", "err", err)
 		}
 		if err := api.SweepUploadDirs(dataDir, st, now); err != nil && ctx.Err() == nil {

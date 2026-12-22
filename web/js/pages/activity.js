@@ -55,6 +55,9 @@ const ACTIONS = {
   "file.mkdir": ["folder-plus", "Folder dibuat", (a) => `Folder ${a.detail || ""} dibuat di workspace`.replace("  ", " ")],
   "file.download": ["download", "File diunduh", (a) => `${a.detail || "File"} diunduh dari workspace`],
   "log.view": ["scroll-text", "Log dilihat", () => "Log live dibuka"],
+  "registry.add": ["key-round", "Registry ditambah", (a) => `Kredensial registry ${a.target || ""}${detail(a)} ditambah`.replace("  ", " ")],
+  "registry.update": ["key-round", "Token registry diganti", (a) => `Token registry ${a.target || ""}${detail(a)} diganti`.replace("  ", " ")],
+  "registry.delete": ["trash-2", "Registry dihapus", (a) => `Kredensial registry ${a.target || ""}${detail(a)} dihapus`.replace("  ", " ")],
 };
 const FAILED = new Set(["login_failed"]);
 

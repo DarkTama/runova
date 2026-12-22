@@ -189,12 +189,13 @@ export async function renderServer(root) {
       "div",
       { class: "rt", id: "rtlist" },
       RUNTIMES.map((r) => {
-        const sw = h("button", { class: "sw", type: "button", role: "switch", "aria-checked": String(settings.runtimes[r.id] !== false), "aria-label": r.label });
+        // Image Docker is off until the admin turns it on; the others are on unless switched off.
+        const sw = h("button", { class: "sw", type: "button", role: "switch", "aria-checked": String(r.offByDefault ? settings.runtimes[r.id] === true : settings.runtimes[r.id] !== false), "aria-label": r.label });
         sw.addEventListener("click", () => {
           const on = sw.getAttribute("aria-checked") !== "true";
           act(sw, () => save(null, { runtimes: { ...settings.runtimes, [r.id]: on } }, `${r.label} ${on ? "diizinkan" : "dimatikan"}`));
         });
-        return h("div", { class: "rtitem" }, h("span", { class: "rtlogo" }, icon(r.kind === "jar" ? "coffee" : "binary")), h("div", {}, h("b", {}, r.label), h("small", {}, r.image)), sw);
+        return h("div", { class: "rtitem" }, h("span", { class: "rtlogo" }, icon(r.kind === "jar" ? "coffee" : r.kind === "image" ? "container" : "binary")), h("div", {}, h("b", {}, r.label), h("small", {}, r.image)), sw);
       }),
     );
 
@@ -254,8 +255,24 @@ export async function renderServer(root) {
           saveServer,
         ),
       ),
-      card("Yang boleh dijalankan", "Matikan untuk melarang deploy baru dengan runtime itu.", runtimes, null, { class: "card rtcard" }),
+      card("Yang boleh dijalankan", "Matikan untuk melarang deploy baru dengan runtime itu. Image Docker mati sampai dinyalakan di sini.", runtimes, null, { class: "card rtcard" }),
+      imageCard(),
     ];
+  }
+
+  // Image deploys: the allowlist is the server owner's decision and only changes from the command line.
+  function imageCard() {
+    const allow = st?.images_allowlist || [];
+    const max = h("input", { class: "f", id: "img-max", type: "number", min: "1", max: "20000", "aria-label": "Batas ukuran image (MB)", value: String(settings.image_max_mb), style: { "max-width": "160px" } });
+    const saveMax = h("button", { class: "btn dark", type: "button" }, "Simpan batas");
+    saveMax.addEventListener("click", () => save(saveMax, { image_max_mb: Number(max.value) }, "Batas ukuran image disimpan"));
+    const body = [
+      h("div", { class: "fld" }, h("label", {}, "Image yang diizinkan"), allow.length ? h("ul", { class: "imgallow", id: "imgallow" }, allow.map((p) => h("li", { class: "mono" }, p))) : h("p", { class: "muted", id: "imgallow" }, "Belum ada. Deploy image ditolak sampai daftar diisi."),
+        h("div", { class: "hint" }, "Daftar ini hanya bisa diubah dari server, bukan dari panel. Contoh: ", h("code", {}, "sudo runova panel set --images 'ghcr.io/perusahaan/*,ghcr.io/darktama/nineguard'"), ". * cocok dengan satu bagian path; tanpa tag cocok dengan semua tag. Berlaku tanpa restart.")),
+      h("div", { class: "fld" }, h("label", { for: "img-max" }, "Batas ukuran per image (MB)"), max, h("div", { class: "hint" }, "Ukuran terkompresi sebagai angka dari registry; image yang lebih besar ditolak saat diperiksa.")),
+      stat("container", "Image yang dipakai app", size((st?.images_bytes || 0) / MB), "tiap digest dihitung sekali", null, { id: "images" }),
+    ];
+    return h("section", { class: "card", id: "imgcard" }, h("header", {}, h("div", {}, h("h3", {}, "Deploy image"), h("p", {}, "Image dari registry, dengan isolasi dan kuota yang sama seperti JAR dan binary."))), h("div", { class: "bd" }, body), h("footer", {}, saveMax));
   }
 
   async function save(btn, patch, okMessage) {

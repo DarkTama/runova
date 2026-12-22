@@ -1,0 +1,101 @@
+# Temporary: verifies feat/image-deploy. Lives only on ci/image-deploy.
+name: ci-image
+
+on:
+  push:
+    branches: [ci/image-deploy]
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet ./...
+      - run: CGO_ENABLED=0 go build ./...
+      - run: go test -count=1 ./...
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - env:
+          RUNOVA_DOCKER_TEST: "1"
+          RUNOVA_PG_TEST: "1"
+          RUNOVA_CADDY_TEST: "1"
+        run: go test -count=1 -p 1 ./internal/docker ./internal/apps ./internal/pg ./internal/dbs ./internal/caddy
+
+  bats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: test/bats.sh
+
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [unit, smoke-image, smoke-deploy, smoke-layout, smoke-app, smoke-admin, smoke-admin-view, smoke-database, smoke-dbenv, smoke-hosting, smoke-lifecycle, smoke-logs, smoke-storage, smoke-update]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: install Playwright outside the checkout
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright
+          npx playwright install --with-deps chromium
+      - run: PLAYWRIGHT_DIR="$RUNNER_TEMP/pw/node_modules" node "web/test/${{ matrix.script }}.mjs"
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: test/e2e/stack.sh up
+      - run: test/e2e/run.sh
+      - if: failure()
+        run: tail -n 200 test/e2e/.cache/state/runova.log || true
+
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: test/e2e/stack.sh up
+      - run: bash test/e2e/acceptance-ci.sh
+      - if: failure()
+        run: tail -n 200 test/e2e/.cache/state/runova.log || true
+
+  system:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: test/system/run.sh
