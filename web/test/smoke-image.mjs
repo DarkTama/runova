@@ -77,7 +77,6 @@ try {
   await page.waitForSelector(".dwarn");
   check((await page.locator(".dwarn").innerText()).includes("disiapkan untuk berjalan sebagai root"), "the root warning shows");
   await page.fill("#start-cmd", "node custom-server.js");
-  await page.click("#d-store > summary").catch(() => {});
   await page.click("#d-store button:has-text('Tambah folder')");
   await page.fill("#d-store .fldlist li:last-child input.f", "storage");
   await page.click("#deploy");
