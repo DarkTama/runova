@@ -124,7 +124,7 @@ try {
   check((await page.inputValue("#img-max")) === "2048", `image_max_mb: ${await page.inputValue("#img-max")}`);
   await page.waitForSelector("[data-stat='images']");
   check((await page.locator("[data-stat='images']").innerText()).includes("MB"), "the total image size shows");
-  check((await page.getAttribute("#rtlist [aria-label='Image']", "aria-checked")) === "true", "the Image runtime switch is on");
+  check((await page.getAttribute("#rtlist [aria-label='Image Docker']", "aria-checked")) === "true", "the Image runtime switch is on");
 } finally {
   await browser.close();
   const logs = srv.logs();
