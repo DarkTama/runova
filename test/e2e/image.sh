@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=SC2034
+# shellcheck shell=bash disable=SC2034,SC2153
 # Image scenarios (10-13): deploy Docker images from the local registries of stack.sh.
 # Sourced by run.sh after its own scenarios (needs ADMIN_JAR, WORK, PANEL and lib.sh);
 # it is not run on its own.
@@ -80,7 +80,7 @@ login "$CITRA_JAR" citra "$CITRA_PASSWORD"
 
 # The image runtime is off and the allowlist empty until the admin sets them.
 inspect_image "$REG/image-app:1"
-expect 400
+expect 403
 set_image_settings '.runtimes.image = true'
 inspect_image "$REG/image-app:1"
 expect 400
