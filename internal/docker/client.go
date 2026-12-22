@@ -272,9 +272,10 @@ func (c *Client) Distribution(ctx context.Context, ref string, auth RegistryAuth
 
 func (c *Client) InspectImage(ctx context.Context, ref string) (ImageConfig, error) {
 	var out struct {
-		Id     string
-		Size   int64
-		Config struct {
+		Id               string
+		Os, Architecture string
+		Size             int64
+		Config           struct {
 			User, WorkingDir      string
 			Entrypoint, Cmd, Env  []string
 			ExposedPorts, Volumes map[string]struct{}
@@ -292,7 +293,7 @@ func (c *Client) InspectImage(ctx context.Context, ref string) (ImageConfig, err
 		return ks
 	}
 	cfg := out.Config
-	return ImageConfig{ID: out.Id, Size: out.Size, User: cfg.User, WorkingDir: cfg.WorkingDir,
+	return ImageConfig{Platform: Platform{OS: out.Os, Architecture: out.Architecture}, ID: out.Id, Size: out.Size, User: cfg.User, WorkingDir: cfg.WorkingDir,
 		Entrypoint: cfg.Entrypoint, Cmd: cfg.Cmd, Env: cfg.Env,
 		ExposedPorts: keys(cfg.ExposedPorts), Volumes: keys(cfg.Volumes)}, nil
 }

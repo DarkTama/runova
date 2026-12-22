@@ -177,6 +177,14 @@ inspect_image "$REG/image-arm:1"
 expect 400
 [[ $(jq -r .error <<<"$BODY") == *linux/amd64* ]] || fail "pesan arm64: $BODY"
 pass "image arm64 saja ditolak: $(jq -r .error <<<"$BODY")"
+# The same without an index: the engine reports no platform for such a manifest.
+tar -C "$FIXTURES" -c image-app | docker import --platform linux/arm64 - "$REG/image-arm:plain" >/dev/null || fail "import image-arm gagal"
+docker --config "$DOCKER_CFG" push -q "$REG/image-arm:plain" >/dev/null || fail "push image-arm:plain gagal"
+docker rmi -f "$REG/image-arm:plain" >/dev/null
+inspect_image "$REG/image-arm:plain"
+expect 400
+[[ $(jq -r .error <<<"$BODY") == *linux/amd64* ]] || fail "pesan arm64 tanpa index: $BODY"
+pass "image arm64 tanpa index ditolak: $(jq -r .error <<<"$BODY")"
 # The limit counts what the engine reports while it downloads, so the image needs a layer this server
 # does not have and that takes longer than one progress tick: 60 MB of random data. docker import
 # leaves no build cache behind, so removing the image removes the layer.

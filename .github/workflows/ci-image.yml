@@ -1,27 +1,101 @@
-# Temporary probe: which platforms does /distribution report for single-manifest images?
+# Temporary: verifies feat/image-deploy. Lives only on ci/image-deploy.
 name: ci-image
+
 on:
   push:
     branches: [ci/image-deploy]
+
 permissions:
   contents: read
+
 jobs:
-  probe:
+  unit:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
-      - run: |
-          docker version --format '{{.Server.Version}}'
-          docker run -d --network host -e REGISTRY_HTTP_ADDR=127.0.0.1:55001 registry:2 >/dev/null 2>&1; sleep 3
-          R=localhost:55001; mkdir b; echo hi > b/f; printf 'FROM busybox:1.36\nCOPY f /f\n' > b/Dockerfile
-          docker build -q -t $R/t:index b; docker push -q $R/t:index
-          docker build -q --provenance=false -t $R/t:single b; docker push -q $R/t:single
-          DOCKER_BUILDKIT=0 docker build -q -t $R/t:legacy b; docker push -q $R/t:legacy
-          tar -C b -c f | docker import - $R/t:import; docker push -q $R/t:import
-          skopeo copy --src-tls-verify=false --dest-tls-verify=false --format oci docker://$R/t:legacy docker://$R/t:oci || true
-          skopeo copy --src-tls-verify=false --dest-tls-verify=false --format v2s2 docker://$R/t:legacy docker://$R/t:v2s2 || true
-          for t in index single legacy import oci v2s2; do
-            echo "== $t"
-            curl -s --unix-socket /var/run/docker.sock "http://d/distribution/$R%2Ft:$t/json" | jq -c '{mt: .Descriptor.mediaType, Platforms, message}'
-          done
-          docker pull -q $R/t:import >/dev/null; docker image inspect -f 'import {{.Os}}/{{.Architecture}}' $R/t:import
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet ./...
+      - run: CGO_ENABLED=0 go build ./...
+      - run: go test -count=1 ./...
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - env:
+          RUNOVA_DOCKER_TEST: "1"
+          RUNOVA_PG_TEST: "1"
+          RUNOVA_CADDY_TEST: "1"
+        run: go test -count=1 -p 1 ./internal/docker ./internal/apps ./internal/pg ./internal/dbs ./internal/caddy
+
+  bats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: test/bats.sh
+
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [unit, smoke-image, smoke-deploy, smoke-layout, smoke-app, smoke-admin, smoke-admin-view, smoke-database, smoke-dbenv, smoke-hosting, smoke-lifecycle, smoke-logs, smoke-storage, smoke-update]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: install Playwright outside the checkout
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright
+          npx playwright install --with-deps chromium
+      - run: PLAYWRIGHT_DIR="$RUNNER_TEMP/pw/node_modules" node "web/test/${{ matrix.script }}.mjs"
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: test/e2e/stack.sh up
+      - run: test/e2e/run.sh
+      - if: failure()
+        run: tail -n 200 test/e2e/.cache/state/runova.log || true
+
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: test/e2e/stack.sh up
+      - run: bash test/e2e/acceptance-ci.sh
+      - if: failure()
+        run: tail -n 200 test/e2e/.cache/state/runova.log || true
+
+  system:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: test/system/run.sh

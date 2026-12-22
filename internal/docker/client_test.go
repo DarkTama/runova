@@ -720,13 +720,13 @@ func TestPullErrorHasNoToken(t *testing.T) {
 
 func TestInspectImage(t *testing.T) {
 	c := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, `{"Id":"sha256:id1","Size":1234,"Config":{"User":"1000","WorkingDir":"/app","Entrypoint":["/bin/app"],"Cmd":["serve"],"Env":["A=1"],"ExposedPorts":{"8080/tcp":{},"53/udp":{}},"Volumes":{"/data":{}}}}`)
+		io.WriteString(w, `{"Id":"sha256:id1","Os":"linux","Architecture":"amd64","Size":1234,"Config":{"User":"1000","WorkingDir":"/app","Entrypoint":["/bin/app"],"Cmd":["serve"],"Env":["A=1"],"ExposedPorts":{"8080/tcp":{},"53/udp":{}},"Volumes":{"/data":{}}}}`)
 	}))
 	got, err := c.InspectImage(context.Background(), "ghcr.io/a/b@sha256:abc")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ID != "sha256:id1" || got.Size != 1234 || got.User != "1000" || got.WorkingDir != "/app" ||
+	if got.Platform != (Platform{OS: "linux", Architecture: "amd64"}) || got.ID != "sha256:id1" || got.Size != 1234 || got.User != "1000" || got.WorkingDir != "/app" ||
 		jsonOf(got.Entrypoint) != `["/bin/app"]` || jsonOf(got.Cmd) != `["serve"]` || jsonOf(got.Env) != `["A=1"]` ||
 		jsonOf(got.ExposedPorts) != `["53/udp","8080/tcp"]` || jsonOf(got.Volumes) != `["/data"]` {
 		t.Fatalf("got %+v", got)
