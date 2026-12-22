@@ -171,6 +171,29 @@ func TestInspectImagePlatform(t *testing.T) {
 	}
 }
 
+// The engine reports no platforms for a plain OCI manifest: the pulled image decides.
+func TestInspectImagePlatformUnknown(t *testing.T) {
+	e := newImageEnv(t, "ghcr.io/kantor/*")
+	good, bad := nineguardCfg, nineguardCfg
+	good.Platform = docker.Platform{OS: "linux", Architecture: "amd64"}
+	bad.Platform = docker.Platform{OS: "linux", Architecture: "arm64"}
+	e.register("ghcr.io/kantor/good", "v1", digA, nil, good)
+	pinned := e.register("ghcr.io/kantor/bad", "v1", digB, nil, bad)
+	if _, err := e.svc.InspectImage(context.Background(), e.user, "ghcr.io/kantor/good:v1", nil, nil); err != nil {
+		t.Fatalf("amd64 image refused: %v", err)
+	}
+	_, err := e.svc.InspectImage(context.Background(), e.user, "ghcr.io/kantor/bad:v1", nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "tidak tersedia untuk linux/amd64. Tersedia: linux/arm64") {
+		t.Fatalf("err = %v", err)
+	}
+	if !slices.Contains(e.engine.Removed(), pinned) {
+		t.Fatalf("refused image kept: %v", e.engine.Removed())
+	}
+	if got := e.imageUploads(); len(got) != 1 {
+		t.Fatalf("uploads = %+v", got)
+	}
+}
+
 // firstImage leaves the user with an older image upload that must survive a failed inspect.
 func firstImage(t *testing.T, e *imageEnv) (store.Upload, string) {
 	t.Helper()

@@ -160,6 +160,7 @@ type PullOptions struct {
 // ImageConfig is what Runova reads from an image. ExposedPorts look like
 // "8080/tcp"; Volumes are paths.
 type ImageConfig struct {
+	Platform
 	ID                    string
 	Size                  int64
 	User, WorkingDir      string

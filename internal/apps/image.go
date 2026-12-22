@@ -225,6 +225,9 @@ func imageFetchError(parent, ctx context.Context, err error, auth docker.Registr
 		msg = strings.ReplaceAll(msg, h, "***")
 	}
 	low := strings.ToLower(msg)
+	if strings.Contains(low, "no match for platform") || strings.Contains(low, "specified platform") {
+		return invalid("Image ini tidak tersedia untuk %s", imagePlatform)
+	}
 	if errors.Is(err, docker.ErrNotFound) || (errors.As(err, &de) && (de.Status == 401 || de.Status == 403)) ||
 		strings.Contains(low, "unauthorized") || strings.Contains(low, "denied") || strings.Contains(low, "not found") {
 		return invalid("Image tidak ditemukan atau butuh login registry")
@@ -285,12 +288,15 @@ func (s *Service) InspectImage(ctx context.Context, user store.User, raw string,
 	if info.Digest == "" {
 		return store.Upload{}, invalid("Registry tidak mengembalikan digest untuk image ini")
 	}
-	if !slices.Contains(info.Platforms, docker.Platform{OS: "linux", Architecture: "amd64"}) {
+	// The engine names no platform for a plain OCI manifest (one that is not an
+	// index), so an empty list means unknown: the pulled image tells below.
+	want := docker.Platform{OS: "linux", Architecture: "amd64"}
+	if len(info.Platforms) > 0 && !slices.Contains(info.Platforms, want) {
 		var have []string
 		for _, p := range info.Platforms {
 			have = append(have, p.OS+"/"+p.Architecture)
 		}
-		return store.Upload{}, invalid("Image ini tidak tersedia untuk %s. Tersedia: %s", imagePlatform, cmp.Or(strings.Join(have, ", "), "tidak diketahui"))
+		return store.Upload{}, invalid("Image ini tidak tersedia untuk %s. Tersedia: %s", imagePlatform, strings.Join(have, ", "))
 	}
 
 	pinned := ref.Pinned(info.Digest)
@@ -303,6 +309,10 @@ func (s *Service) InspectImage(ctx context.Context, user store.User, raw string,
 	if err != nil {
 		s.dropImage(ctx, pinned)
 		return fail(err)
+	}
+	if len(info.Platforms) == 0 && cfg.Platform != want {
+		s.dropImage(ctx, pinned)
+		return store.Upload{}, invalid("Image ini tidak tersedia untuk %s. Tersedia: %s/%s", imagePlatform, cfg.OS, cfg.Architecture)
 	}
 
 	buf := make([]byte, 12)

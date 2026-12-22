@@ -60,7 +60,7 @@ Langkah 1 wizard deploy punya dua pilihan: **Unggah file** (seperti sekarang) at
 `POST /api/images/inspect` `{ref, credential_id?}` → menjalankan, berurutan:
 
 1. Normalisasi referensi; tolak bila tidak cocok allowlist ("Image ini tidak diizinkan di server ini. Yang diizinkan: …").
-2. `GET /distribution/{name}/json` (dengan `X-Registry-Auth` bila ada kredensial). Platform harus memuat `linux/amd64`; kalau tidak, tolak dengan daftar platform yang tersedia. Digest dicatat.
+2. `GET /distribution/{name}/json` (dengan `X-Registry-Auth` bila ada kredensial). Platform harus memuat `linux/amd64`; kalau tidak, tolak dengan daftar platform yang tersedia. Manifest OCI tunggal (bukan index) tidak menyebut platform sama sekali; untuk itu platform diperiksa dari `GET /images/{name}/json` setelah pull, dan image yang salah arsitektur dihapus lagi. Digest dicatat.
 3. Pull `name@digest` dengan `platform=linux/amd64`. Digest yang dikunci adalah digest dari `/distribution` (bisa index multi-platform); **image selalu dirujuk sebagai `repo@digest`**, tidak pernah sebagai digest saja, supaya jalan di image store klasik maupun containerd. Progress stream dibaca; jumlah `progressDetail.total` (ukuran terkompresi) dari layer berbeda yang melewati `image_max_mb` membatalkan pull dengan pesan ukuran. Pull memakai context permintaan yang dibatasi waktu (bawaan 10 menit) dan melaporkan progres ke panel (cara pelaporan: lihat Diserahkan ke pembuat).
 4. `GET /images/repo@digest/json`, lalu bangun `Report`:
    - `Kind=image`, `ImageRef` (yang diketik, dinormalisasi), `Digest`, `Size`.
