@@ -229,7 +229,7 @@ func imageFetchError(parent, ctx context.Context, err error, auth docker.Registr
 		return invalid("Image ini tidak tersedia untuk %s", imagePlatform)
 	}
 	if errors.Is(err, docker.ErrNotFound) || (errors.As(err, &de) && (de.Status == 401 || de.Status == 403)) ||
-		strings.Contains(low, "unauthorized") || strings.Contains(low, "denied") || strings.Contains(low, "not found") {
+		strings.Contains(low, "unauthorized") || strings.Contains(low, "no basic auth credentials") || strings.Contains(low, "denied") || strings.Contains(low, "not found") {
 		return invalid("Image tidak ditemukan atau butuh login registry")
 	}
 	slog.Warn("image registry call failed", "err", msg)

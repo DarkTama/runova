@@ -306,7 +306,9 @@ func TestInspectImageErrorHasNoToken(t *testing.T) {
 	errs := map[string]error{
 		"unauthorized":       &docker.Error{Status: 401, Message: "unauthorized: authentication required, X-Registry-Auth " + header + " password " + token},
 		"plain unauthorized": errors.New("Head \"https://ghcr.io/v2/kantor/app/manifests/v1\": unauthorized: " + token),
-		"unexpected":         errors.New("boom while using " + header + " and " + token),
+		// What the engine answers (as a 500) when a registry with a basic login gets none.
+		"no basic auth": &docker.Error{Status: 500, Message: "Head \"https://ghcr.io/v2/kantor/app/manifests/v1\": no basic auth credentials"},
+		"unexpected":    errors.New("boom while using " + header + " and " + token),
 	}
 	for name, perr := range errs {
 		t.Run(name, func(t *testing.T) {
@@ -323,9 +325,11 @@ func TestInspectImageErrorHasNoToken(t *testing.T) {
 			}
 		})
 	}
-	e.engine.PullErr = errs["unauthorized"]
-	if _, err := e.svc.InspectImage(context.Background(), e.user, "ghcr.io/kantor/app:v1", &id, nil); err == nil || !strings.Contains(err.Error(), "Image tidak ditemukan atau butuh login registry") {
-		t.Fatalf("err = %v", err)
+	for _, name := range []string{"unauthorized", "no basic auth"} {
+		e.engine.PullErr = errs[name]
+		if _, err := e.svc.InspectImage(context.Background(), e.user, "ghcr.io/kantor/app:v1", &id, nil); err == nil || !strings.Contains(err.Error(), "Image tidak ditemukan atau butuh login registry") {
+			t.Fatalf("%s: err = %v", name, err)
+		}
 	}
 	if len(e.imageUploads()) != 0 {
 		t.Fatal("upload stored after failure")
