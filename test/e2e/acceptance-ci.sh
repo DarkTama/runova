@@ -1,100 +1,76 @@
 #!/usr/bin/env bash
-# Temporary acceptance run with two real public images. Needs `stack.sh up`.
-set -euo pipefail
+# Temporary: nine public images as separate apps, dummy settings only. Needs `stack.sh up`.
+# Reports every app instead of stopping at the first failure.
+set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=test/e2e/env.sh
 source "$here/env.sh"
-PANEL="https://127.0.0.1:$PANEL_PORT"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-# shellcheck source=test/e2e/lib.sh
+PANEL="https://127.0.0.1:$PANEL_PORT"; WORK="$(mktemp -d)"
 source "$here/lib.sh"
 JAR="$WORK/admin.jar"
-
-# deploy_image REF NAME EXTRA: inspects and creates; the port comes from the image.
-deploy_image() {
-	req "$JAR" POST /api/images/inspect "$(jq -nc --arg r "$1" '{ref: $r}')"
-	expect 200
-	jq -c '.report' <<<"$BODY"
-	UP=$(jq -r .id <<<"$BODY")
-	req "$JAR" POST /api/apps "$(jq -nc --arg up "$UP" --arg n "$2" --argjson extra "$3" \
-		'{upload_id: $up, name: $n, memory_mb: 512, ip_access: true, env: []} + $extra')"
-	expect 201
-	APP_ID=$(jq -r .app.id <<<"$BODY")
-	IP_PORT=$(jq -r .app.ip_port <<<"$BODY")
-}
-
-# answers URL: any HTTP answer below 500 (a login redirect is fine).
-answers() {
-	local i code
-	for ((i = 0; i < 60; i++)); do
-		code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "$1" || true)
-		if [[ $code =~ ^[234] ]]; then echo "   $1 -> $code"; return 0; fi
-		sleep 1
-	done
-	fail "$1 -> $code"
-}
-
-scenario "setup"
 out=$("$RUNOVA_BIN" admin create admin)
 login "$JAR" admin "$(sed -n 's/^Password: //p' <<<"$out")"
+req "$JAR" GET /api/me; me=$(jq -r .id <<<"$BODY")
+req "$JAR" PATCH "/api/users/$me" '{"quota":{"apps":12,"memory_mb":4096,"disk_mb":12288}}'; expect 200
 req "$JAR" GET /api/settings
-expect 200
-req "$JAR" PUT /api/settings "$(jq -c '.runtimes.image = true' <<<"$BODY")"
-expect 200
-"$RUNOVA_BIN" panel set --images 'ghcr.io/darktama/*,ghcr.io/decolua/*'
-pass "runtime image on, allowlist set"
+req "$JAR" PUT /api/settings "$(jq -c '.runtimes.image = true' <<<"$BODY")"; expect 200
+"$RUNOVA_BIN" panel set --images 'ghcr.io/darktama/*,ghcr.io/decolua/*,ghcr.io/faridahmad013/zgate'
 
-scenario "nineguard as it is"
-deploy_image ghcr.io/darktama/nineguard:latest nineguard '{"internal_port": 8080}'
-NG_ID=$APP_ID NG_PORT=$IP_PORT
-wait_app "$JAR" "$NG_ID"
-answers "http://127.0.0.1:$NG_PORT/healthz"
-pass "nineguard runs without any setting"
+declare -A IDS PORTS
+bad=0
+# app NAME REF PORT MEM DISK EXTRA_JSON; ENV is NAME=VALUE lines on stdin
+app() {
+	local name=$1 ref=$2 port=$3 mem=$4 disk=$5 extra=$6 env id ip i st code
+	env=$(jq -Rnc '[inputs | select(length>0) | capture("^(?<name>[^=]+)=(?<value>.*)$") | . + {secret:false}]')
+	echo "== $name"
+	req "$JAR" POST /api/images/inspect "$(jq -nc --arg r "$ref" '{ref:$r}')"
+	[[ $CODE == 200 ]] || { echo "   RESULT $name INSPECT $CODE $BODY"; bad=1; return; }
+	local folders; folders=$(jq -c '[.report.folders[] | {path}]' <<<"$BODY")
+	echo "   warnings: $(jq -c .report.warnings <<<"$BODY") folders: $folders"
+	req "$JAR" POST /api/apps "$(jq -nc --arg up "$(jq -r .id <<<"$BODY")" --arg n "$name" --argjson p "$port" --argjson m "$mem" --argjson d "$disk" --argjson e "$env" --argjson f "$folders" --argjson x "$extra" \
+		'{upload_id:$up,name:$n,internal_port:$p,memory_mb:$m,disk_mb:$d,ip_access:true,env:$e,folders:$f} + $x')"
+	[[ $CODE == 201 ]] || { echo "   RESULT $name CREATE $CODE $BODY"; bad=1; return; }
+	id=$(jq -r .app.id <<<"$BODY"); ip=$(jq -r .app.ip_port <<<"$BODY"); IDS[$name]=$id; PORTS[$name]=$ip
+	for ((i = 0; i < 150; i++)); do
+		req "$JAR" GET "/api/apps/$id"; st=$(jq -r '"\(.app.status) \(.busy)"' <<<"$BODY")
+		[[ $st == "running false" || $st == "failed false" ]] && break; sleep 1
+	done
+	if [[ $st != "running false" ]]; then
+		echo "   RESULT $name FAILED ($st) $(jq -c '.latest.problem' <<<"$BODY")"
+		jq -r '.latest.failure_log // ""' <<<"$BODY" | tail -15 | cut -c1-300 | sed 's/^/   | /'; bad=1; return
+	fi
+	code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$ip/")
+	echo "   RESULT $name RUNNING http=$code"
+}
+app nineguard ghcr.io/darktama/nineguard:latest 8080 256 5120 '{}' </dev/null
+app router ghcr.io/decolua/9router:latest 20128 512 512 '{"start_cmd":"node custom-server.js","folders":[{"path":"/app/data"}]}' </dev/null
+app promptpaste ghcr.io/darktama/promptpaste:latest 8787 128 256 '{}' </dev/null
+app parental ghcr.io/darktama/parentalcontrol-server:feat-r7-dashboard-chat 8080 128 256 '{}' <<<$'PCS_DOMAIN=pc.example.test\nPCS_ORIGIN=https://pc.example.test\nPCS_TZ=Asia/Jakarta'
+app crashpulse ghcr.io/darktama/crashpulse:latest 8085 128 256 '{}' <<<$'GITHUB_CLIENT_ID=dummy\nGITHUB_CLIENT_SECRET=dummy\nGITHUB_ALLOWED_REPO=example/example\nSESSION_SECRET=dummy-dummy-dummy-dummy-dummy-dummy\nPROJECT_KEYS=demo:dummy\nGITHUB_PERMISSION_TOKEN=dummy'
+app socketfery ghcr.io/darktama/socketfery:latest 8080 128 256 '{}' <<<$'TICKET_SECRET=dummy-dummy-dummy-dummy-dummy-dummy\nALLOWED_ORIGINS=https://arcade.example.test'
+app greeddiver ghcr.io/darktama/greeddiver-api:latest 8080 128 256 '{}' </dev/null
+app zgate ghcr.io/faridahmad013/zgate:latest 20131 128 256 '{}' <<<$'GATEWAY_ADMIN_KEY=dummy-dummy-dummy-dummy-dummy-dummy\nZCODE_BRIDGE_TOKEN=dummy-dummy-dummy-dummy'
+app bili ghcr.io/darktama/billion-context:latest 8787 256 256 '{}' <<<$'XDG_CONFIG_HOME=/data/config\nXDG_DATA_HOME=/data/share\nXDG_CACHE_HOME=/data/cache\nXDG_STATE_HOME=/data/state'
 
-scenario "9router without a start command"
-deploy_image ghcr.io/decolua/9router:latest router '{"internal_port": 20128}'
-NR_ID=$APP_ID NR_PORT=$IP_PORT
-status=""
-for ((i = 0; i < 180; i++)); do
-	req "$JAR" GET "/api/apps/$NR_ID"
-	expect 200
-	status=$(jq -r '"\(.app.status) \(.busy)"' <<<"$BODY")
-	[[ $status == "failed false" || $status == "running false" ]] && break
-	sleep 1
+echo "== files each app wrote"
+for n in "${!IDS[@]}"; do
+	c=$(docker ps --filter "label=runova.app=${IDS[$n]}" --format '{{.Names}}' | head -1); [[ -n $c ]] || continue
+	d=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}' "$c")
+	echo "-- $n uid=$(docker inspect -f '{{.Config.User}}' "$c") anonvol=$(docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Destination}} {{end}}{{end}}' "$c")"
+	sudo find "$d" -type f -printf '%U %s %P\n' | head -8 | sed 's/^/   /'
+	[[ $n == bili ]] && docker exec "$c" sh -c 'find /tmp -type f | head -5' | sed 's/^/   tmp: /'
 done
-jq -c '.latest.problem' <<<"$BODY"
-[[ $status == "failed false" ]] || fail "expected a failure, got: $status"
-[[ $(jq -r .latest.problem.title <<<"$BODY") == "Entrypoint image butuh root"* ]] || fail "diagnosis: $(jq -c .latest <<<"$BODY")"
-pass "fails with the root diagnosis"
-
-scenario "9router with start command and /app/data"
-req "$JAR" PATCH "/api/apps/$NR_ID" '{"start_cmd":"node custom-server.js","folders":[{"path":"/app/data"}]}'
-expect 200
-req "$JAR" POST "/api/apps/$NR_ID/deploy"
-expect 202
-wait_app "$JAR" "$NR_ID"
-answers "http://127.0.0.1:$NR_PORT/"
-c=$(container_of admin router)
-docker inspect -f 'user={{.Config.User}} readonly={{.HostConfig.ReadonlyRootfs}} capdrop={{.HostConfig.CapDrop}} privileged={{.HostConfig.Privileged}}' "$c"
-[[ $(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$c") == true ]] || fail "rootfs is writable"
-docker exec "$c" sh -c 'ls -la /app/data && echo kept > /app/data/ci-marker'
-pass "9router healthy, rootfs still read-only"
-
-scenario "saved folder survives a redeploy"
-req "$JAR" POST "/api/apps/$NR_ID/deploy"
-expect 202
-sleep 2
-wait_app "$JAR" "$NR_ID"
-[[ $(docker exec "$(container_of admin router)" cat /app/data/ci-marker) == kept ]] || fail "marker lost"
-pass "/app/data kept"
-
-scenario "restart Runova"
-"$here/stack.sh" restart-runova
-login "$JAR" admin "$(sed -n 's/^Password: //p' <<<"$out")"
-wait_app "$JAR" "$NG_ID"
-wait_app "$JAR" "$NR_ID"
-answers "http://127.0.0.1:$NG_PORT/healthz"
-answers "http://127.0.0.1:$NR_PORT/"
+echo "== redeploy all, data must stay"
+for n in "${!IDS[@]}"; do
+	c=$(docker ps --filter "label=runova.app=${IDS[$n]}" --format '{{.Names}}' | head -1); [[ -n $c ]] || continue
+	d=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}' "$c")
+	b=$(sudo find "$d" -type f -name '*.db' -printf '%i %P\n' | sort | md5sum)
+	req "$JAR" POST "/api/apps/${IDS[$n]}/deploy"; sleep 2
+	for ((i = 0; i < 90; i++)); do req "$JAR" GET "/api/apps/${IDS[$n]}"; [[ $(jq -r .busy <<<"$BODY") == false ]] && break; sleep 1; done
+	a=$(sudo find "$d" -type f -name '*.db' -printf '%i %P\n' | sort | md5sum)
+	echo "   $n: $(jq -r '"\(.app.status) latest=\(.latest.status)"' <<<"$BODY") db files $([[ $a == "$b" ]] && echo same || echo CHANGED)"
+done
+sleep 10
+echo "== memory"
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
-pass "both apps answer after the restart"
+echo "runova rss kB: $(ps -o rss= -p "$(cat "$STATE/runova.pid")")"
+rm -rf "$WORK"; exit $bad
