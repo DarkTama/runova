@@ -177,23 +177,22 @@ inspect_image "$REG/image-arm:1"
 expect 400
 [[ $(jq -r .error <<<"$BODY") == *linux/amd64* ]] || fail "pesan arm64: $BODY"
 pass "image arm64 saja ditolak: $(jq -r .error <<<"$BODY")"
-# The limit counts what the pull downloads, so the image needs a layer this server does not have:
-# 3 MB of random data, removed here (with the build cache) after the push.
+# The limit counts what the engine reports while it downloads, so the image needs a layer this server
+# does not have and that takes longer than one progress tick: 60 MB of random data. docker import
+# leaves no build cache behind, so removing the image removes the layer.
 mkdir -p "$WORK/image-big"
-head -c 3000000 /dev/urandom >"$WORK/image-big/blob"
-printf 'FROM busybox:1.36\nCOPY blob /blob\nUSER 10001\n' >"$WORK/image-big/Dockerfile"
-docker build -q -t "$REG/image-big:1" "$WORK/image-big" >/dev/null || fail "build image-big gagal"
+head -c 60000000 /dev/urandom >"$WORK/image-big/blob"
+tar -C "$WORK/image-big" -c blob | docker import --change 'USER 10001' --change 'CMD ["/blob"]' - "$REG/image-big:1" >/dev/null || fail "import image-big gagal"
 docker --config "$DOCKER_CFG" push -q "$REG/image-big:1" >/dev/null || fail "push image-big gagal"
 docker rmi -f "$REG/image-big:1" >/dev/null
-docker builder prune -f --filter until=0s >/dev/null 2>&1 || true
-set_image_settings '.image_max_mb = 1'
+set_image_settings '.image_max_mb = 20'
 inspect_image "$REG/image-big:1"
 expect 409
-[[ $(jq -r .error <<<"$BODY") == *"batas 1 MB"* ]] || fail "pesan batas ukuran: $BODY"
+[[ $(jq -r .error <<<"$BODY") == *"batas 20 MB"* ]] || fail "pesan batas ukuran: $BODY"
 set_image_settings '.image_max_mb = 2048'
 inspect_image "$REG/image-big:1"
 expect 200
-pass "image_max_mb=1 menolak image (409), 2048 menerimanya lagi"
+pass "image_max_mb=20 menolak image (409), 2048 menerimanya lagi"
 
 # image-root: fails with the root diagnosis, healthy once the start command is set.
 inspect_image "$REG/image-root:1"
