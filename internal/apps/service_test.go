@@ -475,13 +475,41 @@ func TestCreateImageApp(t *testing.T) {
 	}
 }
 
-func TestStartCmdOnlyForImageApps(t *testing.T) {
+func TestProgramArguments(t *testing.T) {
 	e := newTestEnv(t)
+	ctx := context.Background()
 	u := e.addUser("budi", store.RoleUser, roomyQuota)
-	id := e.upload(u, staticReport("svc"))
-	_, _, err := e.svc.Create(context.Background(), u, apps.CreateInput{UploadID: id, Name: "svc", MemoryMB: 128, StartCmd: "x"})
+	app, d, err := e.svc.Create(ctx, u, apps.CreateInput{
+		UploadID: e.upload(u, staticReport("svc")), Name: "svc", MemoryMB: 128, StartCmd: `serve --listen :8080 --title "Toko Budi"`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/app/svc", "serve", "--listen", ":8080", "--title", "Toko Budi"}; !slices.Equal(e.svc.ContainerSpec(app, u, d, nil, nil).Cmd, want) {
+		t.Errorf("binary cmd = %v", e.svc.ContainerSpec(app, u, d, nil, nil).Cmd)
+	}
+	args := "serve --up"
+	if _, redeploy, err := e.svc.UpdateSettings(ctx, u, app.ID, apps.SettingsInput{StartCmd: &args}); err != nil || !redeploy {
+		t.Fatalf("UpdateSettings: redeploy %v, %v", redeploy, err)
+	}
+	d2, err := e.svc.NewVersion(ctx, u, app.ID, e.upload(u, staticReport("svc")))
+	if err != nil || !slices.Equal(d2.StartCmd, []string{"serve", "--up"}) {
+		t.Errorf("a new version runs with %v, %v", d2.StartCmd, err)
+	}
+	if !slices.Equal(d.StartCmd, []string{"serve", "--listen", ":8080", "--title", "Toko Budi"}) {
+		t.Errorf("the old deployment changed: %v", d.StartCmd)
+	}
+
+	v := 21
+	jar := e.svc.ContainerSpec(store.App{Kind: artifact.KindJar, JavaVersion: &v}, u,
+		store.Deployment{FileName: "a.jar", JavaVersion: &v, JVMOpts: "-Xmx256m -Dmode=x", StartCmd: []string{"--spring.profiles.active=prod"}, InternalPort: 8080}, nil, nil)
+	if want := []string{"java", "-Xmx256m", "-Dmode=x", "-jar", "/app/a.jar", "--spring.profiles.active=prod"}; !slices.Equal(jar.Cmd, want) {
+		t.Errorf("jar cmd = %v", jar.Cmd)
+	}
+
+	_, _, err = e.svc.Create(ctx, u, apps.CreateInput{UploadID: e.upload(u, staticReport("x")), Name: "kutip", MemoryMB: 128, StartCmd: `serve "x`})
 	if !errors.Is(err, apps.ErrValidation) {
-		t.Errorf("Create static with start command: %v", err)
+		t.Errorf("unterminated quote: %v", err)
 	}
 }
 

@@ -274,7 +274,8 @@ type CreateInput struct {
 	Folders []folders.Folder `json:"folders"`
 	// DiskMB is the app's share of the disk quota; 0 means the default (256 MB or what is left).
 	DiskMB int `json:"disk_mb"`
-	// StartCmd replaces an image app's entrypoint and command (one line, split like shell words); empty keeps the image's own.
+	// StartCmd is one line, split like shell words. For an image app it replaces the entrypoint and command
+	// (empty keeps the image's own); for a JAR or binary it is the program's arguments.
 	StartCmd string `json:"start_cmd"`
 	// RegistryCredentialID is the login the app pulls its image with; nil means anonymous.
 	RegistryCredentialID *int64 `json:"registry_credential_id"`
@@ -427,11 +428,11 @@ func (s *Service) Create(ctx context.Context, user store.User, in CreateInput) (
 			return store.App{}, store.Deployment{}, invalid("Admin menonaktifkan runtime %s di server ini", rep.Kind)
 		}
 	}
+	if app.StartCmd, err = parseStartCmd(in.StartCmd); err != nil {
+		return store.App{}, store.Deployment{}, err
+	}
 	if rep.Kind == artifact.KindImage {
 		if err := checkImageAllowed(settings, rep.ImageRef); err != nil {
-			return store.App{}, store.Deployment{}, err
-		}
-		if app.StartCmd, err = parseStartCmd(in.StartCmd); err != nil {
 			return store.App{}, store.Deployment{}, err
 		}
 		if in.RegistryCredentialID != nil {
@@ -441,8 +442,8 @@ func (s *Service) Create(ctx context.Context, user store.User, in CreateInput) (
 			}
 			app.RegistryCredentialID = in.RegistryCredentialID
 		}
-	} else if in.StartCmd != "" || in.RegistryCredentialID != nil {
-		return store.App{}, store.Deployment{}, invalid("Perintah start dan kredensial registry hanya untuk app image")
+	} else if in.RegistryCredentialID != nil {
+		return store.App{}, store.Deployment{}, invalid("Kredensial registry hanya untuk app image")
 	}
 	if in.Folders == nil {
 		in.Folders = make([]folders.Folder, 0, len(rep.Folders))
@@ -629,7 +630,7 @@ type SettingsInput struct {
 	Folders *[]folders.Folder `json:"folders"`
 	// DiskMB changes the app's share of the disk quota; it applies at once.
 	DiskMB *int `json:"disk_mb"`
-	// StartCmd changes an image app's start command; a change needs a redeploy.
+	// StartCmd changes the start command (image) or the program's arguments; a change needs a redeploy.
 	StartCmd *string `json:"start_cmd"`
 	// RegistryCredentialID switches the login an image app pulls with; null clears it. It applies at the next pull.
 	RegistryCredentialID OptionalID `json:"registry_credential_id"`
@@ -740,9 +741,6 @@ func (s *Service) UpdateSettings(ctx context.Context, user store.User, appID int
 		redeploy = redeploy || !slices.Equal(list, app.Folders)
 	}
 	if in.StartCmd != nil {
-		if app.Kind != artifact.KindImage {
-			return store.App{}, false, invalid("Perintah start hanya untuk app image")
-		}
 		cmd, err := parseStartCmd(*in.StartCmd)
 		if err != nil {
 			return store.App{}, false, err

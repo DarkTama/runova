@@ -96,6 +96,11 @@ export function renderAdvanced(page) {
       jvm = h("input", { class: "f mono", "aria-label": "Opsi JVM", value: app.jvm_opts, spellcheck: "false" });
       parts.push(h("div", { class: "fld" }, h("label", {}, "Versi Java"), java), h("div", { class: "fld" }, h("label", {}, "Opsi JVM"), jvm));
     }
+    let args;
+    if (app.kind !== "image") {
+      args = h("input", { class: "f mono", "aria-label": "Parameter program", value: joinCmd(app.start_cmd || []), placeholder: app.kind === "jar" ? "--spring.profiles.active=prod" : `serve --listen :${app.internal_port}`, spellcheck: "false", autocomplete: "off" });
+      parts.push(h("div", { class: "fld" }, h("label", {}, "Parameter program"), args, h("div", { class: "hint" }, "Ditambahkan di belakang nama program, seperti di terminal. Variabel seperti $PORT tidak diganti; simpan password di Environment.")));
+    }
     parts.push(h("div", { class: "fld" }, h("label", {}, "Port aplikasi (di dalam container)"), port, h("div", { class: "hint" }, `Port yang didengarkan aplikasi di dalam container. Runova mengisi PORT${app.kind === "jar" ? " dan SERVER_PORT" : ""} dengan nilai ini; setiap deploy ulang memakai nilai ini. Bukan port akses IP${app.ip_access ? ` (${app.ip_port})` : ""}.`)));
     const save = h("button", { class: "btn dark", type: "button" }, "Simpan runtime");
     save.addEventListener("click", () => {
@@ -106,6 +111,7 @@ export function renderAdvanced(page) {
         body.java_version = Number(java.value);
         body.jvm_opts = jvm.value.trim();
       }
+      if (args) body.start_cmd = args.value.trim();
       return act(save, () => patch(body, "Runtime disimpan"));
     });
     return card("Runtime", "Perubahan berlaku setelah deploy ulang.", parts, { foot: [h("span", { class: "spacer" }), save] });
@@ -206,6 +212,7 @@ function readOnlyAdvanced(page) {
             kv("Disk", app.disk_mb ? fmtMB(app.disk_mb) : "belum dibatasi"),
             app.kind === "jar" ? kv("Java", [`Java ${app.java_version}`, app.jvm_opts ? h("span", { class: "mono faint" }, ` ${app.jvm_opts}`) : null]) : null,
             app.kind === "image" ? kv("Perintah start", app.start_cmd?.length ? h("span", { class: "mono" }, app.start_cmd.join(" ")) : h("span", { class: "faint" }, "Bawaan image")) : null,
+            app.kind !== "image" && app.start_cmd?.length ? kv("Parameter", h("span", { class: "mono" }, joinCmd(app.start_cmd))) : null,
             kv("Port aplikasi", h("span", { class: "mono" }, String(app.internal_port))),
             kv("Database", page.state.db_env?.database ? h("span", { class: "mono" }, page.state.db_env.database) : "Tanpa database"),
             kv("Folder tersimpan", folders.length ? folders : h("span", { class: "faint" }, "Tidak ada")),

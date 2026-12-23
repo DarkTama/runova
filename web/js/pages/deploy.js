@@ -110,6 +110,7 @@ export async function renderDeploy(root) {
   const uploadSec = h("section", { class: "dupload" });
   const startCmd = h("input", { class: "f mono", id: "start-cmd", "aria-label": "Perintah start", placeholder: "node server.js", spellcheck: "false", autocomplete: "off" });
   startCmd.addEventListener("input", () => refresh());
+  const args = h("input", { class: "f mono", id: "args", "aria-label": "Parameter program", spellcheck: "false", autocomplete: "off" });
   const srcBtn = (id, key, ic, label) => h("button", { class: "opt", type: "button", id, "aria-pressed": String(source === key), onclick: () => setSource(key) }, h("b", {}, icon(ic), " ", label));
   const srcSw = imageOn ? h("div", { class: "srcsw", role: "group", "aria-label": "Sumber aplikasi" }, srcBtn("src-file", "file", "upload", "Unggah file"), srcBtn("src-image", "image", "container", "Image")) : null;
   function setSource(next) {
@@ -257,14 +258,26 @@ export async function renderDeploy(root) {
     return h(
       "details",
       { class: "dsec dadv", id: "d-adv" },
-      h("summary", {}, h("h2", {}, "Lanjutan"), h("span", { class: "hint" }, "Akses IP untuk pengujian", r.kind === "jar" ? ", opsi JVM" : "")),
+      h("summary", {}, h("h2", {}, "Lanjutan"), h("span", { class: "hint" }, "Akses IP untuk pengujian")),
       h(
         "div",
         { class: "dadv-bd" },
         h("div", { class: "setting" }, h("div", {}, h("b", {}, "Akses lewat IP"), h("div", { class: "d" }, "Buka di ", h("span", { class: "mono" }, `${ip.host}:<port>`), ip.local ? " (jaringan lokal server)" : "", " untuk mencoba sebelum domain siap.")), h("div", { class: "ctl" }, ipSw)),
-        r.kind === "jar" ? fld(["Opsi JVM ", opt("opsional")], jvm, "Heap mengikuti batas memori container (MaxRAMPercentage). Kosongkan bila tidak perlu.", "jopts") : null,
         h("p", { class: "hint" }, "Mode deploy tanpa jeda bisa dinyalakan di tab Lanjutan aplikasi setelah deploy pertama."),
       ),
+    );
+  }
+
+  // What the program is started with: arguments, and for a JAR the JVM's options too.
+  function params() {
+    const isJar = up.report.kind === "jar";
+    args.placeholder = isJar ? "--spring.profiles.active=prod" : `serve --listen :${effectivePort()}`;
+    return sec(
+      "d-cmd",
+      ["Parameter ", opt("opsional")],
+      isJar ? "Mengatur RAM Java, properti, dan parameter aplikasi saat dijalankan." : "Ditambahkan di belakang nama program saat dijalankan, seperti di terminal.",
+      isJar ? fld("Opsi JVM", jvm, "RAM dan properti Java, sebelum -jar. Contoh: -Xmx256m -Dnama=nilai. Bawaannya, heap memakai 75% memori aplikasi.", "jopts") : null,
+      fld("Parameter program", args, "Spasi memisahkan kata; kutip \" atau ' mengelompokkan. Variabel seperti $PORT tidak diganti: tulis angkanya, sama dengan port aplikasi. Simpan password di Environment, bukan di sini.", "args"),
     );
   }
 
@@ -298,7 +311,7 @@ export async function renderDeploy(root) {
       ),
       sec("d-run", "Terdeteksi dari file", usable ? "Periksa dan ubah bila perlu." : "File ini belum bisa dijalankan di server ini.", detected()),
       usable ? [
-        r.kind === "image" ? sec("d-cmd", ["Perintah start ", opt("opsional")], "Kosong: Runova menjalankan entrypoint dan cmd bawaan image. Isi bila image butuh root untuk entrypoint-nya; perintah ini menggantikan entrypoint dan cmd, ditulis seperti di terminal.", h("div", { class: "fld" }, startCmd, h("div", { class: "hint" }, "Contoh: node custom-server.js. Spasi memisahkan kata; kutip \" atau ' mengelompokkan."))) : null,
+        r.kind === "image" ? sec("d-cmd", ["Perintah start ", opt("opsional")], "Kosong: Runova menjalankan entrypoint dan cmd bawaan image. Isi bila image butuh root untuk entrypoint-nya; perintah ini menggantikan entrypoint dan cmd, ditulis seperti di terminal.", h("div", { class: "fld" }, startCmd, h("div", { class: "hint" }, "Contoh: node custom-server.js. Spasi memisahkan kata; kutip \" atau ' mengelompokkan."))) : params(),
         sec("d-addr", ["Alamat ", opt("opsional")], "Subdomain siap pakai tanpa mengatur DNS. Bisa ditambah nanti.", address.node),
         sec("d-db", ["Database ", opt("opsional")], "PostgreSQL untuk aplikasi ini. Variabel koneksinya diisi otomatis.", pick.node),
         sec("d-env", "Environment", env.missing().length ? "Isi variabel bertanda * sebelum deploy." : "Variabel yang dibaca aplikasi saat berjalan.", env.node),
@@ -320,7 +333,7 @@ export async function renderDeploy(root) {
     if (up.report.kind === "jar") {
       if (!javaVersion) out.push({ at: "d-run", text: "Pilih versi Java" });
       const j = jvmOptsError(jvm.value.trim());
-      if (j) out.push({ at: "d-adv", text: j });
+      if (j) out.push({ at: "d-cmd", text: j });
     }
     const pe = portError(effectivePort());
     if (pe) out.push({ at: "d-run", text: pe });
@@ -419,8 +432,8 @@ export async function renderDeploy(root) {
         body.java_version = javaVersion;
         body.jvm_opts = jvm.value.trim();
       }
+      body.start_cmd = (up.report.kind === "image" ? startCmd : args).value.trim();
       if (up.report.kind === "image") {
-        body.start_cmd = startCmd.value.trim();
         body.registry_credential_id = imgCtl.credentialId();
       }
       const created = await api.post("/api/apps", body);

@@ -63,8 +63,9 @@ type App struct {
 	DeployMode          string        `json:"deploy_mode"`
 	CreatedAt           int64         `json:"created_at"`
 	DatabaseID          *int64        `json:"database_id"`
-	// StartCmd overrides an image app's entrypoint and command for the next
-	// deploy; empty means the image's own. RegistryCredentialID is the
+	// StartCmd is used by the next deploy: for an image app it overrides the
+	// entrypoint and command (empty: the image's own), for a JAR or binary it
+	// is the program's arguments. RegistryCredentialID is the
 	// credential used to pull the image (nil: public).
 	StartCmd             []string `json:"start_cmd"`
 	RegistryCredentialID *int64   `json:"registry_credential_id"`
@@ -114,7 +115,7 @@ type Deployment struct {
 	FailureLog   string          `json:"failure_log"`
 	// ImageRef is the reference the user typed (normalized) and ImageDigest the
 	// digest it resolved to; both are empty for artifact deployments.
-	// StartCmd is the start command this deployment ran with (empty: the image's own).
+	// StartCmd is the start command or arguments this deployment ran with.
 	ImageRef    string   `json:"image_ref"`
 	ImageDigest string   `json:"image_digest"`
 	StartCmd    []string `json:"start_cmd"`
