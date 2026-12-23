@@ -30,7 +30,25 @@ Diuji di GitHub Actions dengan `t8y2/dbx:0.6.84`, batas memori 128, 256, dan 512
 
 Yang ditemukan dan harus ditangani: nama database lain terlihat di daftar; `GET /api/connection/list` mengembalikan password koneksi ke browser; menu plugin, driver, dan AI tetap tampil.
 
-**Belum diuji:** ekspor atau impor besar, banyak tab, jumlah koneksi PostgreSQL yang dibuka DBX, `visible_databases` (kolomnya ada di 0.6.84), `/app/data` di tmpfs, CSP di bagian 4, `ufw` aktif, dan lalu lintas latar belakang saat tab dibiarkan terbuka.
+**Uji lanjutan (2026-12-23)**, dengan `ufw` aktif, `/app/data` di tmpfs, dan dua nama host di satu situs:
+
+| Hal | Hasil |
+|---|---|
+| Satu koneksi, dua database milik sendiri, `visible_databases` | Keduanya tampil di layar, database pengguna lain tidak. API DBX dan SQL tetap mengembalikan nama lain |
+| PostgreSQL lewat gateway jaringan internal, `ufw` aktif | Terjangkau; internet tidak |
+| Tab baru dengan tiket di host terpisah | Jalan; tiket kedua kali 403, tanpa cookie DBX 401 |
+| Skrip di halaman DBX menyerang panel, tanpa CSP | Jawaban panel tidak terbaca, semua perubahan data ditolak karena `Origin` berbeda. GET tetap sampai dengan cookie panel dan tanpa `Origin` |
+| Hal yang sama dengan CSP | Tidak satu pun permintaan sampai ke panel |
+| CSP | Jalan setelah 4 skrip inline di `index.html` DBX diizinkan lewat hash |
+| Plugin, AI, SSH, tunnel, dan backup ditutup 403 | DBX tetap jalan dan isi tabel tampil; tombol menunya masih terlihat |
+| Ekspor tabel, 256 MB | 60 MB berhasil (puncak 147 MB), 100 MB berhasil tetapi mepet (223 MB), 200 MB membuat container mati kehabisan memori, di tmpfs maupun disk |
+| `/app/data` dibatasi 64 MB | Berkas yang terlalu besar ditolak dengan pesan galat, container tetap hidup |
+| Impor SQL | 60 MB berhasil (puncak 169 MB) |
+| Koneksi PostgreSQL | 1 per database; tiap tab query menambah satu. 30 tab bersamaan menghabiskan batas role (20), dan app milik pengguna itu ikut ditolak PostgreSQL |
+| Koneksi menganggur | Tidak dilepas sendiri; dengan `idle_disconnect_secs` 30 semuanya dilepas dalam 75 detik |
+| Tab dibiarkan terbuka | Meminta `/api/database-backups` tiap 2 detik dan menahan aliran `/api/events` |
+
+**Belum diuji:** installer lengkap di Ubuntu 26.04, sertifikat sungguhan, dan pemakaian lama oleh beberapa pengguna sekaligus.
 
 ## Pendekatan
 
@@ -75,7 +93,7 @@ Handler `/dbx/{kode}/` di Runova memakai `httputil.ReverseProxy` bawaan Go ke IP
 - Password DBX acak per container, hanya di memori. Bila DBX menjawab 401, Runova login ulang satu kali.
 - Aturan `sameOrigin` tetap berlaku untuk permintaan yang mengubah data; WebSocket juga wajib ber-`Origin` host panel.
 - **Semua jalur memakai daftar izin**, bukan daftar larangan, karena DBX sering menambah fitur. Di luar `/api/` hanya GET dan HEAD untuk berkas statis yang diteruskan; `/mcp` berada di luar `/api/` dan ditutup. Yang dibutuhkan PostgreSQL (koneksi, skema, query, ekspor, impor, riwayat, setelan tampilan) dibuka; selain itu 403. Yang pasti ditutup: login/setup/logout/ganti password, plugin, agent dan driver JDBC, AI, MCP, cloud sync, SSH dan tunnel, backup terjadwal, cek pembaruan. Daftar persisnya disusun dari rute versi yang dikunci dan dijaga tes.
-- Batas unggah mengikuti `upload_limit_mb`.
+- Batas unggah adalah yang terkecil dari `upload_limit_mb` dan 60 MB, ditolak di proxy: DBX menampung seluruh unggahan di RAM.
 
 ### 4. Asal (origin) yang sama dengan panel
 
@@ -93,9 +111,9 @@ Keberatan atas domain terpisah: setiap server jadi butuh dua domain. B menjawabn
 - **B:** `POST /api/dbx` mengembalikan `https://<dbx_domain>/open?t=<tiket>`. Tiket acak, sekali pakai, berlaku 30 detik, terikat ke sesi Runova pengguna. Host DBX menukarnya dengan cookie khusus `__Host-runova_dbx` (HttpOnly, Secure, `SameSite=Strict`) lalu mengalihkan ke `/dbx/<kode>/`. Awalan `__Host-` perlu karena app pengguna berada di domain hosting yang sama dan bisa memasang cookie untuk domain induknya. Cookie itu tidak diterima API panel, dan mati bersama sesi Runova-nya. Host DBX hanya melayani `/open` dan `/dbx/…`, dan domain panel tidak melayani `/dbx/…`; pemisahannya berdasarkan `Host` di Runova.
 - **Nama `dbx`** ditambahkan ke label cadangan domain hosting. Bila sudah dipakai sebuah app, admin memilih label lain. Mematikan atau menghapus domain hosting yang dipakai DBX ditolak sampai DBX dipindah atau dimatikan.
 - **A:** `POST /api/dbx` mengembalikan `/dbx/<kode>/` di alamat panel, dijaga sesi panel biasa, tanpa tiket.
-- **Yang menjaga panel di B:** host panel dan DBX bisa satu *site* (misalnya sama-sama di bawah `prodak.id`), jadi `SameSite` tidak bisa diandalkan dan cookie panel tetap terkirim. Penjaganya adalah aturan baca lintas origin di browser, pemeriksaan `Origin` di `sameOrigin`, kewajiban `application/json` di `decode`, dan `OriginPatterns` WebSocket. `sameOrigin` meloloskan permintaan tanpa header `Origin`; tes harus membuktikan browser selalu mengirimnya untuk permintaan dari host DBX, dan tidak ada endpoint GET yang mengubah data.
+- **Yang menjaga panel di B:** host panel dan DBX bisa satu *site* (misalnya sama-sama di bawah `prodak.id`), jadi `SameSite` tidak bisa diandalkan dan cookie panel tetap terkirim. Penjaganya adalah aturan baca lintas origin di browser, pemeriksaan `Origin` di `sameOrigin`, kewajiban `application/json` di `decode`, dan `OriginPatterns` WebSocket. `sameOrigin` meloloskan permintaan tanpa header `Origin`; tes harus membuktikan browser selalu mengirimnya untuk permintaan dari host DBX, dan tidak ada endpoint GET yang mengubah data, karena GET lintas origin tetap sampai membawa cookie panel.
 - **Caddy di B:** `caddy.State` mendapat `DBXDomain` yang menuju upstream panel. Sertifikatnya diterbitkan dengan cara yang sama seperti subdomain app, termasuk di belakang nginx. Di belakang Cloudflare *Proxied* berlaku batas yang sama dengan domain hosting: sertifikat bawaannya hanya mencakup satu tingkat subdomain.
-- **A dan B:** respons DBX diberi CSP: skrip, gambar, dan gaya hanya dari origin sendiri; `connect-src` hanya ke `/dbx/<kode>/`; `frame-src 'none'`; `form-action 'none'`; `frame-ancestors 'none'`. Untuk A ini tetap bisa dilewati, misalnya dengan membuka jendela panel yang satu origin.
+- **A dan B:** respons DBX diberi CSP: skrip hanya dari origin sendiri ditambah hash skrip inline di `index.html`, yang dihitung saat container siap; gambar dan gaya dari origin sendiri, dengan gaya inline; `connect-src` hanya ke `/dbx/<kode>/`; `frame-src 'none'`; `form-action 'none'`; `frame-ancestors 'none'`. Untuk A ini tetap bisa dilewati, misalnya dengan membuka jendela panel yang satu origin.
 
 ### 5. Container dan jaringan
 
@@ -104,12 +122,13 @@ Keberatan atas domain terpisah: setiap server jadi butuh dua domain. B menjawabn
 | Image | `t8y2/dbx@sha256:…`, dikunci di kode Runova dan dinaikkan lewat rilis Runova |
 | User | `100000+id`, sama seperti app |
 | Rootfs, capability, no-new-privileges, pids | Kebijakan `CreateContainer` yang ada |
-| Memori | 256 MB *(usulan; puncak uji coba 65 MB)* |
-| `/app/data`, `/tmp` | tmpfs, terhitung dalam batas memori |
+| Memori | 256 MB (puncak 169 MB saat mengimpor 60 MB) |
+| `/app/data`, `/tmp` | tmpfs, masing-masing 64 MB, terhitung dalam batas memori |
 | Label | `runova.dbx=<user id>`, tanpa `runova.app` supaya `Reconcile` app tidak menganggapnya yatim |
 | Port host | Tidak ada |
 
 - **Data di tmpfs** (diputuskan, demi keamanan): password tidak pernah ditulis ke disk, tidak ada kuota disk atau backup baru, dan tidak ada yang perlu dibersihkan. Akibatnya riwayat dan SQL tersimpan hilang saat instance berhenti; panel mengatakannya di dekat tombol.
+- **Ekspor dan impor sampai sekitar 60 MB.** Berkas ekspor ditulis ke `/app/data` lalu dibaca utuh ke RAM saat diunduh, jadi tanpa batas ini satu ekspor besar mematikan DBX. Untuk data yang lebih besar, panel mengarahkan ke ekspor dan restore Runova yang sudah ada.
 - **Jaringan internal per instance** `runova-dbx-<user id>`, tanpa internet. `EnsureNetwork` sekarang belum bisa membuat jaringan `Internal`, jadi perlu parameter baru. `NetIndex` berhenti di 254, sehingga `172.30.255.0/24` bebas; tiap slot memakai satu `/28` di dalamnya dan sudah tercakup `pg_hba`.
 - PostgreSQL dijangkau lewat gateway jaringan itu sendiri. `host.docker.internal` milik app menunjuk gateway bridge bawaan, yang tidak punya rute dari jaringan internal.
 - Port host lain yang mendengarkan di semua alamat (SSH, 80, 443) tetap terjangkau lewat gateway, sama seperti dari container app.
@@ -117,13 +136,13 @@ Keberatan atas domain terpisah: setiap server jadi butuh dua domain. B menjawabn
 ### 6. Koneksi PostgreSQL
 
 - Role dan password milik pengguna, lewat jalur `dbs.Service` yang sudah ada (`owned`, `creds`). Role inilah batas sebenarnya; DBX tidak pernah mendapat role `runova`.
-- `visible_databases` diisi database milik pengguna supaya semua databasenya tampil dan nama lain tidak. Bila `visible_databases` ternyata tidak bekerja, penggantinya satu koneksi per database. Ini hanya tampilan: PostgreSQL memperlihatkan nama semua database ke setiap role yang login, dan hal itu sudah berlaku hari ini dari app maupun DBeaver. Isinya tetap ditolak.
+- `visible_databases` diisi database milik pengguna supaya semua databasenya tampil dan nama lain tidak. Ini hanya tampilan: PostgreSQL memperlihatkan nama semua database ke setiap role yang login, dan hal itu sudah berlaku hari ini dari app maupun DBeaver. Isinya tetap ditolak.
 - Password role terkirim ke browser pemiliknya oleh DBX. Pemilik memang sudah bisa melihatnya lewat **Lihat password**, tetapi pembukaan DBX dicatat di Aktivitas (`db.dbx`).
-- Koneksi DBX memakan `CONNECTION LIMIT` role yang juga dipakai app. Jumlahnya diukur dulu; bila DBX bisa membatasi pool, batas dipasang di koneksi yang disimpan.
+- Koneksi DBX memakan `CONNECTION LIMIT` role yang juga dipakai app. Koneksi disimpan dengan `idle_disconnect_secs` 60 supaya dilepas saat tidak dipakai. Ini mengurangi, bukan mencegah: pengguna yang membuka banyak tab query tetap bisa menghabiskan jatah app-nya sendiri, tidak pernah jatah pengguna lain. Pesannya dijelaskan di dokumentasi.
 
 ### 7. Umur dan kapasitas
 
-- Berhenti setelah 15 menit tanpa permintaan dan tanpa koneksi panjang yang terbuka, dan paling lama 8 jam *(usulan)*.
+- Berhenti setelah 15 menit tanpa kegiatan, dan paling lama 8 jam *(usulan)*. Permintaan yang ditolak daftar izin (termasuk `/api/database-backups`) dan aliran `/api/events` serta `/api/connection/*-events` tidak dihitung sebagai kegiatan; tanpa pengecualian ini tab yang ditinggal terbuka membuat DBX menyala terus. Ekspor atau impor yang sedang berjalan dihitung.
 - Setiap pengguna boleh punya satu instance. Yang menyala bersamaan paling banyak **3** per server, jadi terburuk 768 MB. Tidak dihitung ke kuota memori pengguna: kuota itu dibagi habis untuk app, dan pengguna dengan kuota penuh jadi tidak bisa membuka databasenya. Slot penuh → 503 "DBX sedang dipakai penuh. Coba lagi beberapa menit lagi."
 - Saat Runova mulai, semua container dan jaringan berlabel `runova.dbx` dihapus, karena kode dan passwordnya hanya ada di memori. Saat Runova berhenti, instance ikut dihentikan.
 
@@ -146,7 +165,7 @@ Keberatan atas domain terpisah: setiap server jadi butuh dua domain. B menjawabn
 
 ## Pengujian
 
-- **Unit:** kode milik pengguna lain dan kode asing sama-sama 404; tanpa sesi 401; cookie dan `Authorization` tidak sampai ke upstream; `Set-Cookie` tidak sampai ke browser; jalur di luar daftar izin 403, termasuk varian `..`, `%2e`, dan garis miring ganda; tiket hanya sekali, kedaluwarsa, dan terikat sesi; cookie `__Host-runova_dbx` ditolak API panel; klik bersamaan membuat satu container; database baru muncul dan yang dihapus hilang saat dibuka lagi; slot penuh; waktu diam; koneksi panjang putus setelah logout.
+- **Unit:** kode milik pengguna lain dan kode asing sama-sama 404; tanpa sesi 401; cookie dan `Authorization` tidak sampai ke upstream; `Set-Cookie` tidak sampai ke browser; jalur di luar daftar izin 403, termasuk varian `..`, `%2e`, dan garis miring ganda; tiket hanya sekali, kedaluwarsa, dan terikat sesi; cookie `__Host-runova_dbx` ditolak API panel; klik bersamaan membuat satu container; database baru muncul dan yang dihapus hilang saat dibuka lagi; slot penuh; waktu diam, termasuk tab yang ditinggal terbuka; unggahan di atas batas ditolak; koneksi panjang putus setelah logout.
 - **Caddy:** host DBX menuju Runova, bentrok domain ditolak, dan host DBX tidak melayani panel maupun API-nya.
 - **Fake engine:** spec container dan jaringan internal; pembersihan saat mulai; `Reconcile` app tidak menyentuh container DBX.
 - **Integrasi (CI):** DBX dan PostgreSQL nyata: buka, query, dan ditolak saat ke database pengguna lain, container app, dan internet; `/app/data` di tmpfs; jumlah koneksi PostgreSQL.
@@ -155,7 +174,7 @@ Keberatan atas domain terpisah: setiap server jadi butuh dua domain. B menjawabn
 
 ## Tahapan
 
-1. **Uji lanjutan** untuk daftar "belum diuji". Bila DBX rusak di bawah CSP atau tmpfs, bagian 4 atau 5 ditinjau ulang sebelum kode ditulis.
+1. **Uji lanjutan:** selesai 2026-12-23, hasilnya di atas.
 2. `internal/docker` dan `internal/dbx` dengan tes.
 3. Proxy, tiket, route Caddy, dan setelan.
 4. Panel, dokumentasi dua bahasa, dan CHANGELOG.
