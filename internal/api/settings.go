@@ -31,6 +31,9 @@ func (s *server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	// The allowlist is a server-owner decision: only `runova panel set --images` changes it.
 	v.ImagesAllowlist = was.ImagesAllowlist
+	if !v.DBXEnabled {
+		v.DBXDomain = ""
+	}
 	if err := v.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -54,6 +57,7 @@ func (s *server) putSettings(w http.ResponseWriter, r *http.Request) {
 	if s.update != nil && saved.UpdateCheck && !was.UpdateCheck {
 		s.update.Poke()
 	}
+	s.applyDBX(r.Context(), was, saved)
 	actor := auth.FromContext(r.Context())
 	s.record(r, actor, store.ActSettingsUpdate, "", "")
 	if panelChanged {

@@ -45,6 +45,7 @@ const (
 	ActDBTableDrop     = "db.table_drop"
 	ActDBRestoreUpload = "db.restore_upload"
 	ActDBExport        = "db.export"
+	ActDBDBX           = "db.dbx"
 	ActFileUpload      = "file.upload"
 	ActFileDelete      = "file.delete"
 	ActFileRename      = "file.rename"

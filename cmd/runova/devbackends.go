@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -447,6 +448,27 @@ func fakeDatabases(ctx context.Context, cfg config.Config, st *store.Store, box 
 		return nil, nil, err
 	}
 	return svc, func() {}, nil
+}
+
+// fakeDBX answers like DBX in every container of the fake engine: it accepts
+// Runova's login and connection and shows a page that names itself.
+func fakeDBX(ctx context.Context) (func(int) string, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	srv := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/api/auth/login") {
+			http.SetCookie(w, &http.Cookie{Name: "dbx_session", Value: "fake"})
+		}
+		if !strings.Contains(r.URL.Path, "/api/") {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			io.WriteString(w, "<!doctype html><title>DBX tiruan</title><p>DBX tiruan</p>")
+		}
+	})}
+	go srv.Serve(ln)
+	context.AfterFunc(ctx, func() { srv.Close() })
+	return func(int) string { return ln.Addr().String() }, nil
 }
 
 // fakeImages are the two registry images the fake engine knows, for the panel's smoke tests and

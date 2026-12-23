@@ -249,5 +249,6 @@ func (s *server) info(w http.ResponseWriter, r *http.Request) {
 		IPAccessLocal bool            `json:"ip_access_local"`
 		Runtimes      map[string]bool `json:"runtimes"`
 		PanelDomain   string          `json:"panel_domain"`
-	}{v.UploadLimitMB, v.PublicIP, acc.Host, acc.Local, v.Runtimes, v.PanelDomain})
+		DBXEnabled    bool            `json:"dbx_enabled"`
+	}{v.UploadLimitMB, v.PublicIP, acc.Host, acc.Local, v.Runtimes, v.PanelDomain, v.DBXEnabled})
 }

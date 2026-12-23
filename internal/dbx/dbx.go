@@ -70,6 +70,8 @@ type Service struct {
 	// ponytail: one lock for every start and stop. A start takes about a
 	// second and at most MaxInstances run; use a lock per user if that changes.
 	lifecycle sync.Mutex
+	pullMu    sync.Mutex // guards pull
+	pull      Pull
 	mu        sync.RWMutex // guards slots
 	slots     [MaxInstances]*Instance
 }
@@ -123,7 +125,7 @@ func (s *Service) Open(ctx context.Context, u store.User) (*Instance, error) {
 	if len(names) == 0 {
 		return nil, ErrNoDatabase
 	}
-	if in := s.byUser(u.ID); in != nil {
+	if in := s.Of(u.ID); in != nil {
 		if err := s.connect(ctx, in, role, password, names); err == nil {
 			in.touch(s.now())
 			return in, nil
@@ -204,7 +206,8 @@ func (s *Service) start(ctx context.Context, u store.User, role, password string
 	return in, nil
 }
 
-func (s *Service) byUser(userID int64) *Instance {
+// Of returns the user's running instance, or nil.
+func (s *Service) Of(userID int64) *Instance {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, in := range s.slots {
@@ -226,9 +229,60 @@ func (s *Service) freeSlot() int {
 	return -1
 }
 
+// Pull is the state of the image download.
+type Pull struct {
+	Active bool   `json:"active"`
+	Done   int64  `json:"done"`
+	Total  int64  `json:"total"`
+	Error  string `json:"error"`
+}
+
+func (s *Service) setPull(f func(*Pull)) {
+	s.pullMu.Lock()
+	defer s.pullMu.Unlock()
+	f(&s.pull)
+}
+
+// Prepare downloads the image unless the server has it or a download runs.
+func (s *Service) Prepare(ctx context.Context) {
+	busy := false
+	s.setPull(func(p *Pull) {
+		if busy = p.Active; !busy {
+			*p = Pull{Active: true}
+		}
+	})
+	if busy {
+		return
+	}
+	ok, err := s.Engine.ImageExists(ctx, Image)
+	if err == nil && !ok {
+		err = s.Engine.PullImageWith(ctx, Image, docker.PullOptions{Progress: func(done, total int64) {
+			s.setPull(func(p *Pull) { p.Done, p.Total = done, total })
+		}})
+	}
+	s.setPull(func(p *Pull) {
+		p.Active = false
+		if err != nil {
+			p.Error = "Image DBX gagal diunduh: " + err.Error()
+		}
+	})
+	if err != nil && ctx.Err() == nil {
+		slog.Error("pull dbx image", "err", err)
+	}
+}
+
+// Ready reports whether the image is on the server, and its download.
+func (s *Service) Ready(ctx context.Context) (bool, Pull, error) {
+	s.pullMu.Lock()
+	p := s.pull
+	s.pullMu.Unlock()
+	ok, err := s.Engine.ImageExists(ctx, Image)
+	return ok, p, err
+}
+
 // Find returns the instance with this code when it belongs to the user, else nil.
 func (s *Service) Find(userID int64, code string) *Instance {
-	if in := s.byUser(userID); in != nil && in.Code == code {
+	if in := s.Of(userID); in != nil && in.Code == code {
 		return in
 	}
 	return nil

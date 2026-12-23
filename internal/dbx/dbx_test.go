@@ -209,7 +209,7 @@ func TestFailedStartLeavesNothing(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	_, err := e.svc.Open(ctx, user(1))
-	if err == nil || len(e.engine.Containers()) != 0 || e.svc.byUser(1) != nil {
+	if err == nil || len(e.engine.Containers()) != 0 || e.svc.Of(1) != nil {
 		t.Errorf("err %v, containers %d", err, len(e.engine.Containers()))
 	}
 	if strings.Contains(err.Error(), "rolepw") {
@@ -230,7 +230,7 @@ func TestDeadInstanceIsReplaced(t *testing.T) {
 func TestStopIdle(t *testing.T) {
 	e := newEnv(t)
 	in := e.open(t, 1)
-	running := func() bool { return e.svc.byUser(1) != nil && len(e.engine.Containers()) == 1 }
+	running := func() bool { return e.svc.Of(1) != nil && len(e.engine.Containers()) == 1 }
 	step := func(d time.Duration) bool {
 		e.now = e.now.Add(d)
 		if err := e.svc.StopIdle(context.Background()); err != nil {
