@@ -22,6 +22,7 @@ import (
 	"runova/internal/dbx"
 	"runova/internal/secret"
 	"runova/internal/store"
+	"runova/internal/telegram"
 	"runova/web"
 )
 
@@ -195,6 +196,8 @@ func serve(cfg config.Config, stderr io.Writer) int {
 		go dbxSvc.Prepare(ctx) // a Runova update may pin a new DBX
 	}
 	go dbxSvc.Run(ctx)
+	tg := &telegram.Service{Store: st, Box: box, API: cfg.TelegramAPI}
+	go tg.Run(ctx)
 	updates := newUpdateChecker(cfg, st)
 	go updates.Run(ctx)
 
@@ -205,7 +208,7 @@ func serve(cfg config.Config, stderr io.Writer) int {
 			Store: st, Now: time.Now, DataDir: cfg.DataDir, Apps: svc, DBs: dbSvc, Context: ctx, Deploys: &deploys,
 			Static: web.FS,
 			Health: api.Health{Docker: dockerCheck, Caddy: caddyCheck, Postgres: postgresCheck(dbSvc)},
-			Update: updates, DBX: dbxSvc,
+			Update: updates, DBX: dbxSvc, Telegram: tg,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

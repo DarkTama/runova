@@ -21,6 +21,7 @@ import (
 	"runova/internal/dbs"
 	"runova/internal/dbx"
 	"runova/internal/store"
+	"runova/internal/telegram"
 	"runova/internal/update"
 )
 
@@ -47,6 +48,8 @@ type Config struct {
 	Update *update.Checker
 	// DBX opens databases in DBX; without it (or without DBs) the feature does not exist.
 	DBX *dbx.Service
+	// Telegram serves the /api/telegram endpoints; without it they are not registered.
+	Telegram *telegram.Service
 }
 
 type server struct {
@@ -65,6 +68,7 @@ type server struct {
 	health    Health
 	update    *update.Checker
 	inspects  sync.Map // user ID → *inspectState of the image check in flight
+	telegram  *telegram.Service
 	dbx       *dbx.Service
 	dbxLogins dbxLogins
 	views     sync.Map // "actor/app" → time.Time of the last recorded admin log view
@@ -85,6 +89,7 @@ func New(cfg Config) http.Handler {
 		health:   cfg.Health,
 		update:   cfg.Update,
 		dbx:      cfg.DBX,
+		telegram: cfg.Telegram,
 		sessions: &auth.Sessions{Store: cfg.Store, Now: cfg.Now},
 		throttle: &auth.Throttle{Store: cfg.Store, Now: cfg.Now},
 	}
@@ -136,6 +141,9 @@ func New(cfg Config) http.Handler {
 	}
 	if s.apps != nil {
 		s.hostingRoutes(mux, user, admin)
+	}
+	if s.telegram != nil {
+		s.telegramRoutes(mux, user, admin)
 	}
 	if s.dbs != nil {
 		s.dbRoutes(mux, user, admin)

@@ -171,6 +171,8 @@ Deteksi:
 
 Dicatat dengan pelaku, target, dan waktu: login berhasil/gagal, pengguna dibuat/diubah/dihapus, kuota diubah, deploy, rollback, restart/stop, domain diubah, database dibuat/dihapus/di-restore, sesi terminal dibuka, dan bacaan admin atas aplikasi orang lain (`log.view`, `file.download`). Aksi admin pada aplikasi orang lain bertarget `pemilik/aplikasi`. Pengguna melihat aktivitasnya sendiri; admin melihat semua. Halaman Aktivitas mencari di server (kata, frasa, pengecualian, field `aksi:` `pelaku:` `target:` `ip:` `hasil:`), dengan rentang waktu, histogram, facet, dan paging; batas pengguna biasa berlaku untuk semua bagian itu (`GET /api/activity/search`, lihat `docs/superpowers/notes/list-pages.md`).
 
+**Telegram** (`internal/telegram`, `internal/api/telegram.go`). Satu bot per server (tabel `telegram_bot`, token dienkripsi), satu chat pribadi per pengguna (`telegram_chats`), migrasi `0008`. Antreannya kolom `notifications.telegram_pending`, diisi `store.Notify` bila pengguna sudah terhubung. Kirim tiap 3 detik lewat `sendMessage` tanpa format; 403 memutuskan akun, 429 menunggu `retry_after`, antrean lebih dari 24 jam dibuang. `getUpdates` hanya dipanggil selama ada kode penghubung yang berlaku (10 menit, sekali pakai, di memori). `RUNOVA_TELEGRAM_API` mengganti `https://api.telegram.org` (dipakai uji).
+
 ## 10. Installer
 
 Rilis = `runova-<versi>-linux-amd64.tar.gz` berisi `runova` dan `install.sh`. Jalankan `sudo ./install.sh [--domain panel.contoh.id | --port 8443]`:

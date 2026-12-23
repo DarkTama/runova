@@ -55,6 +55,9 @@ const (
 	ActRegistryDelete  = "registry.delete"
 	ActRegistryUpdate  = "registry.update"
 	ActLogView         = "log.view"
+	ActTelegramBot     = "telegram.bot"
+	ActTelegramLink    = "telegram.link"
+	ActTelegramUnlink  = "telegram.unlink"
 )
 
 type Activity struct {
