@@ -1,6 +1,6 @@
 # Buka database di DBX — desain
 
-Tanggal: 2026-12-22. Status: arah disetujui Kang Ari (DBX web di-host sendiri, dibuka dari panel lewat `/dbx/<kode>`, akses dibatasi per pengguna). Bagian bertanda *(usulan)* adalah pilihan penulis yang belum dikonfirmasi.
+Tanggal: 2026-12-22. Status: arah disetujui Kang Ari (DBX web di-host sendiri, dibuka dari panel lewat `/dbx/<kode>`, akses dibatasi per pengguna). Diperbarui 2026-12-23 dengan jawaban atas lima pertanyaan awal; yang masih terbuka hanya alamat DBX (bagian 4). Bagian bertanda *(usulan)* adalah pilihan penulis yang belum dikonfirmasi.
 
 ## Tujuan
 
@@ -43,20 +43,20 @@ Yang ditemukan dan harus ditangani: nama database lain terlihat di daftar; `GET 
 ### 1. Alur
 
 ```text
-POST /api/databases/{id}/dbx          # user, pemilik database
-  DBX menyala di setelan server? database milik pengguna ini?
+POST /api/dbx                         # user; tanpa id: satu DBX untuk semua databasenya
+  DBX menyala di setelan server? pengguna punya database?
   container pengguna sudah jalan? → pakai lagi
   belum → ambil slot → buat jaringan → buat container → tunggu siap
-  login ke DBX → simpan koneksi database yang diminta
-  ← {"url": "/dbx/<kode>/"}
+  login ke DBX → samakan koneksi dengan semua database milik pengguna
+  ← {"url": "…"}                      # bentuknya di bagian 4
 panel membuka url di tab baru (noopener)
 
 /dbx/{kode}/…                          # setiap permintaan
   sesi Runova sah? kode milik pengguna ini? jalur diizinkan? → teruskan
 ```
 
-- **Tab baru** *(usulan)*: layar DBX padat, dan halaman panel tidak menjadi `parent` dari DBX. Kang Ari menyebut "embed"; bila maksudnya tampil di dalam halaman panel, iframe sudah terbukti jalan di origin yang sama. Syaratnya ada di bagian 4.
-- Satu instance memuat semua database milik pengguna yang sudah ia buka; menekan tombol untuk database kedua menambah koneksi ke instance yang sama.
+- **Tab baru** (diputuskan): layar DBX padat, dan halaman panel tidak menjadi `parent` dari DBX.
+- **Satu pengguna, satu DBX, semua databasenya** (diputuskan): tombolnya satu di halaman Database, bukan per baris. Setiap kali ditekan, daftar koneksi disamakan dengan database milik pengguna saat itu, jadi database yang baru dibuat ikut muncul dan yang sudah dihapus hilang.
 - Hanya pemilik. Admin tidak bisa membuka DBX pengguna lain, sama seperti Tabel dan Query sekarang.
 - Dua klik bersamaan tidak boleh membuat dua container: pembuatan dikunci per pengguna.
 
@@ -69,7 +69,7 @@ panel membuka url di tab baru (noopener)
 
 ### 3. Proxy
 
-Handler `/dbx/{kode}/` di Runova memakai `httputil.ReverseProxy` bawaan Go ke IP container; tidak ada port host. Caddy hanya perlu route baru bila DBX memakai domain sendiri (bagian 4).
+Handler `/dbx/{kode}/` di Runova memakai `httputil.ReverseProxy` bawaan Go ke IP container; tidak ada port host. Caddy hanya perlu route baru bila DBX memakai host sendiri (bagian 4).
 
 - **Cookie dari browser dibuang semua**, diganti sesi `dbx_session` yang dipegang Runova. `Set-Cookie` dari DBX tidak diteruskan. `Authorization` ikut dibuang.
 - Password DBX acak per container, hanya di memori. Bila DBX menjawab 401, Runova login ulang satu kali.
@@ -83,16 +83,18 @@ Ini risiko terbesar desain ini. `panel.domain/dbx/…` satu origin dengan panel.
 
 | Pilihan | Perlindungan | Biaya |
 |---|---|---|
-| A. Path yang sama + CSP | Mempersulit, bukan batas pasti | Tidak ada |
-| B. Domain sendiri (`dbx.panel.domain`) | Origin berbeda: browser melarang skrip DBX membaca jawaban API panel, dan panel menolak perubahan data darinya | Satu record DNS, satu route dan sertifikat Caddy, dan tiket sekali pakai |
+| A. Path yang sama (`panel.domain/dbx/<kode>`) + CSP | Mempersulit, bukan batas pasti | Tidak ada |
+| B. Host sendiri di domain hosting (`dbx.<domain hosting>`) | Origin berbeda: browser melarang skrip DBX membaca jawaban API panel, dan panel menolak perubahan data darinya | Satu route dan sertifikat Caddy, dan tiket sekali pakai |
 
-*(usulan)* **B untuk server yang punya domain panel.** A hanya bila admin sengaja memilihnya setelah membaca peringatan risikonya. Alasannya: Runova memegang Docker di seluruh server, jadi satu celah di aplikasi pihak ketiga yang sering berubah tidak boleh cukup untuk mengambil alih panel. Kang Ari menyebut bentuk alamatnya bebas asal self-hosted dan tertanam.
+Keberatan atas domain terpisah: setiap server jadi butuh dua domain. B menjawabnya dengan memakai **domain hosting** yang sudah didaftarkan admin untuk alamat app. Record wildcard-nya sudah mencakup `dbx.<domain hosting>`, jadi tidak ada domain atau record DNS baru.
 
-- **B:** `POST …/dbx` mengembalikan `https://<dbx_domain>/open?t=<tiket>`. Tiket acak, sekali pakai, berlaku 30 detik, terikat ke sesi Runova pengguna. Domain DBX menukarnya dengan cookie khusus `runova_dbx` (HttpOnly, Secure, `SameSite=Strict`, tanpa atribut `Domain`) lalu mengalihkan ke `/dbx/<kode>/`. Cookie itu tidak diterima API panel, dan mati bersama sesi Runova-nya. Domain DBX hanya melayani `/open` dan `/dbx/…`, dan domain panel tidak melayani `/dbx/…`; pemisahannya berdasarkan `Host` di Runova.
-- **Yang menjaga panel di B:** kedua domain masih satu *site*, jadi `SameSite` tidak memisahkannya dan cookie panel tetap terkirim. Penjaganya adalah aturan baca lintas origin di browser, pemeriksaan `Origin` di `sameOrigin`, kewajiban `application/json` di `decode`, dan `OriginPatterns` WebSocket. `sameOrigin` meloloskan permintaan tanpa header `Origin`; tes harus membuktikan browser selalu mengirimnya untuk permintaan dari domain DBX, dan tidak ada endpoint GET yang mengubah data.
-- **Caddy di B:** `caddy.State` mendapat `DBXDomain` yang menuju upstream panel, divalidasi seperti `PanelDomain` dan tidak boleh sama dengan domain panel, app, atau domain hosting. Sertifikatnya diterbitkan dengan cara yang sama seperti domain lain, dan admin membuat record DNS-nya sendiri; panel menampilkan Cek DNS yang sudah ada. Di belakang Cloudflare, `dbx.panel.domain` adalah subdomain dua tingkat bila panelnya sendiri sudah subdomain, dan sertifikat bawaan Cloudflare hanya mencakup satu tingkat. Panel menyarankan nama setingkat, misalnya `dbx.domain`.
-- **Server tanpa domain panel** (panel lewat IP) tidak bisa memakai B; yang tersedia hanya A dengan peringatannya.
-- **Bila iframe yang dipilih:** `frame-ancestors` diisi origin panel, bukan `'none'`; `X-Frame-Options` dari DBX dibuang; dan untuk B, CSP panel perlu `frame-src` ke domain DBX. Kombinasi iframe dan B belum diuji.
+*(usulan, menunggu konfirmasi)* **B otomatis bila server punya domain hosting yang aktif; bila tidak, A** dengan peringatan risikonya di setelan. Alasannya: Runova memegang Docker di seluruh server, jadi satu celah di aplikasi pihak ketiga yang sering berubah sebaiknya tidak cukup untuk mengambil alih panel.
+
+- **B:** `POST /api/dbx` mengembalikan `https://<dbx_domain>/open?t=<tiket>`. Tiket acak, sekali pakai, berlaku 30 detik, terikat ke sesi Runova pengguna. Host DBX menukarnya dengan cookie khusus `__Host-runova_dbx` (HttpOnly, Secure, `SameSite=Strict`) lalu mengalihkan ke `/dbx/<kode>/`. Awalan `__Host-` perlu karena app pengguna berada di domain hosting yang sama dan bisa memasang cookie untuk domain induknya. Cookie itu tidak diterima API panel, dan mati bersama sesi Runova-nya. Host DBX hanya melayani `/open` dan `/dbx/…`, dan domain panel tidak melayani `/dbx/…`; pemisahannya berdasarkan `Host` di Runova.
+- **Nama `dbx`** ditambahkan ke label cadangan domain hosting. Bila sudah dipakai sebuah app, admin memilih label lain. Mematikan atau menghapus domain hosting yang dipakai DBX ditolak sampai DBX dipindah atau dimatikan.
+- **A:** `POST /api/dbx` mengembalikan `/dbx/<kode>/` di alamat panel, dijaga sesi panel biasa, tanpa tiket.
+- **Yang menjaga panel di B:** host panel dan DBX bisa satu *site* (misalnya sama-sama di bawah `prodak.id`), jadi `SameSite` tidak bisa diandalkan dan cookie panel tetap terkirim. Penjaganya adalah aturan baca lintas origin di browser, pemeriksaan `Origin` di `sameOrigin`, kewajiban `application/json` di `decode`, dan `OriginPatterns` WebSocket. `sameOrigin` meloloskan permintaan tanpa header `Origin`; tes harus membuktikan browser selalu mengirimnya untuk permintaan dari host DBX, dan tidak ada endpoint GET yang mengubah data.
+- **Caddy di B:** `caddy.State` mendapat `DBXDomain` yang menuju upstream panel. Sertifikatnya diterbitkan dengan cara yang sama seperti subdomain app, termasuk di belakang nginx. Di belakang Cloudflare *Proxied* berlaku batas yang sama dengan domain hosting: sertifikat bawaannya hanya mencakup satu tingkat subdomain.
 - **A dan B:** respons DBX diberi CSP: skrip, gambar, dan gaya hanya dari origin sendiri; `connect-src` hanya ke `/dbx/<kode>/`; `frame-src 'none'`; `form-action 'none'`; `frame-ancestors 'none'`. Untuk A ini tetap bisa dilewati, misalnya dengan membuka jendela panel yang satu origin.
 
 ### 5. Container dan jaringan
@@ -107,7 +109,7 @@ Ini risiko terbesar desain ini. `panel.domain/dbx/…` satu origin dengan panel.
 | Label | `runova.dbx=<user id>`, tanpa `runova.app` supaya `Reconcile` app tidak menganggapnya yatim |
 | Port host | Tidak ada |
 
-- **Data di tmpfs** *(usulan)*: password tidak pernah ditulis ke disk, tidak ada kuota disk atau backup baru, dan tidak ada yang perlu dibersihkan. Akibatnya riwayat dan SQL tersimpan hilang saat instance berhenti; panel mengatakannya di dekat tombol.
+- **Data di tmpfs** (diputuskan, demi keamanan): password tidak pernah ditulis ke disk, tidak ada kuota disk atau backup baru, dan tidak ada yang perlu dibersihkan. Akibatnya riwayat dan SQL tersimpan hilang saat instance berhenti; panel mengatakannya di dekat tombol.
 - **Jaringan internal per instance** `runova-dbx-<user id>`, tanpa internet. `EnsureNetwork` sekarang belum bisa membuat jaringan `Internal`, jadi perlu parameter baru. `NetIndex` berhenti di 254, sehingga `172.30.255.0/24` bebas; tiap slot memakai satu `/28` di dalamnya dan sudah tercakup `pg_hba`.
 - PostgreSQL dijangkau lewat gateway jaringan itu sendiri. `host.docker.internal` milik app menunjuk gateway bridge bawaan, yang tidak punya rute dari jaringan internal.
 - Port host lain yang mendengarkan di semua alamat (SSH, 80, 443) tetap terjangkau lewat gateway, sama seperti dari container app.
@@ -115,20 +117,20 @@ Ini risiko terbesar desain ini. `panel.domain/dbx/…` satu origin dengan panel.
 ### 6. Koneksi PostgreSQL
 
 - Role dan password milik pengguna, lewat jalur `dbs.Service` yang sudah ada (`owned`, `creds`). Role inilah batas sebenarnya; DBX tidak pernah mendapat role `runova`.
-- `visible_databases` diisi database milik pengguna supaya nama lain tidak tampil. Ini hanya tampilan: PostgreSQL memperlihatkan nama semua database ke setiap role yang login, dan hal itu sudah berlaku hari ini dari app maupun DBeaver. Isinya tetap ditolak.
+- `visible_databases` diisi database milik pengguna supaya semua databasenya tampil dan nama lain tidak. Bila `visible_databases` ternyata tidak bekerja, penggantinya satu koneksi per database. Ini hanya tampilan: PostgreSQL memperlihatkan nama semua database ke setiap role yang login, dan hal itu sudah berlaku hari ini dari app maupun DBeaver. Isinya tetap ditolak.
 - Password role terkirim ke browser pemiliknya oleh DBX. Pemilik memang sudah bisa melihatnya lewat **Lihat password**, tetapi pembukaan DBX dicatat di Aktivitas (`db.dbx`).
 - Koneksi DBX memakan `CONNECTION LIMIT` role yang juga dipakai app. Jumlahnya diukur dulu; bila DBX bisa membatasi pool, batas dipasang di koneksi yang disimpan.
 
 ### 7. Umur dan kapasitas
 
 - Berhenti setelah 15 menit tanpa permintaan dan tanpa koneksi panjang yang terbuka, dan paling lama 8 jam *(usulan)*.
-- Paling banyak **3 instance bersamaan** per server *(usulan)*, jadi terburuk 768 MB. Tidak dihitung ke kuota memori pengguna: kuota itu dibagi habis untuk app, dan pengguna dengan kuota penuh jadi tidak bisa membuka databasenya. Slot penuh → 503 "DBX sedang dipakai penuh. Coba lagi beberapa menit lagi."
+- Setiap pengguna boleh punya satu instance. Yang menyala bersamaan paling banyak **3** per server, jadi terburuk 768 MB. Tidak dihitung ke kuota memori pengguna: kuota itu dibagi habis untuk app, dan pengguna dengan kuota penuh jadi tidak bisa membuka databasenya. Slot penuh → 503 "DBX sedang dipakai penuh. Coba lagi beberapa menit lagi."
 - Saat Runova mulai, semua container dan jaringan berlabel `runova.dbx` dihapus, karena kode dan passwordnya hanya ada di memori. Saat Runova berhenti, instance ikut dihentikan.
 
 ### 8. Setelan
 
 - Mati secara bawaan. Admin menyalakannya di **Server**; saat itu image diunduh dengan progres yang terlihat, bukan saat pengguna pertama menekan tombol.
-- Setelan baru: `dbx_enabled` dan `dbx_domain`. Batas instance, memori, dan waktu diam adalah konstanta sampai ada yang butuh mengubahnya.
+- Setelan baru: `dbx_enabled` dan `dbx_domain` (terisi `dbx.<domain hosting>`; kosong berarti pilihan A). Batas instance, memori, dan waktu diam adalah konstanta sampai ada yang butuh mengubahnya.
 - Mematikan setelan menghentikan semua instance dan menyembunyikan tombolnya.
 - Image DBX tidak melewati `images_allowlist`; daftar itu untuk image pilihan pengguna, sedangkan ini dikunci oleh Runova.
 
@@ -136,7 +138,7 @@ Ini risiko terbesar desain ini. `panel.domain/dbx/…` satu origin dengan panel.
 
 - `internal/dbx`: siklus hidup instance, slot, pembersihan, klien login dan simpan koneksi.
 - `internal/api/dbx.go`: endpoint buka, tiket, dan proxy.
-- `internal/caddy` dan `internal/apps/caddystate.go`: route domain DBX (pilihan B).
+- `internal/caddy`, `internal/apps/caddystate.go`, dan `internal/apps/hosting.go`: route host DBX dan label cadangan (pilihan B).
 - `internal/docker`: opsi `Internal` untuk jaringan dan IP container di hasil inspect.
 - `web/js/pages/databases.js`: tombol **Buka di DBX**. `web/js/pages/server.js`: setelan.
 - Tidak ada migrasi skema: setelan masuk ke mekanisme `Settings` yang ada, dan instance tidak disimpan.
@@ -144,8 +146,8 @@ Ini risiko terbesar desain ini. `panel.domain/dbx/…` satu origin dengan panel.
 
 ## Pengujian
 
-- **Unit:** kode milik pengguna lain dan kode asing sama-sama 404; tanpa sesi 401; cookie dan `Authorization` tidak sampai ke upstream; `Set-Cookie` tidak sampai ke browser; jalur di luar daftar izin 403, termasuk varian `..`, `%2e`, dan garis miring ganda; tiket hanya sekali, kedaluwarsa, dan terikat sesi; cookie `runova_dbx` ditolak API panel; klik bersamaan membuat satu container; slot penuh; waktu diam; koneksi panjang putus setelah logout.
-- **Caddy:** domain DBX menuju Runova, bentrok domain ditolak, dan domain DBX tidak melayani panel maupun API-nya.
+- **Unit:** kode milik pengguna lain dan kode asing sama-sama 404; tanpa sesi 401; cookie dan `Authorization` tidak sampai ke upstream; `Set-Cookie` tidak sampai ke browser; jalur di luar daftar izin 403, termasuk varian `..`, `%2e`, dan garis miring ganda; tiket hanya sekali, kedaluwarsa, dan terikat sesi; cookie `__Host-runova_dbx` ditolak API panel; klik bersamaan membuat satu container; database baru muncul dan yang dihapus hilang saat dibuka lagi; slot penuh; waktu diam; koneksi panjang putus setelah logout.
+- **Caddy:** host DBX menuju Runova, bentrok domain ditolak, dan host DBX tidak melayani panel maupun API-nya.
 - **Fake engine:** spec container dan jaringan internal; pembersihan saat mulai; `Reconcile` app tidak menyentuh container DBX.
 - **Integrasi (CI):** DBX dan PostgreSQL nyata: buka, query, dan ditolak saat ke database pengguna lain, container app, dan internet; `/app/data` di tmpfs; jumlah koneksi PostgreSQL.
 - **Panel (Playwright):** tombol, koneksi terlihat, tidak ada pelanggaran CSP, tidak ada permintaan ke host lain.
@@ -158,10 +160,10 @@ Ini risiko terbesar desain ini. `panel.domain/dbx/…` satu origin dengan panel.
 3. Proxy, tiket, route Caddy, dan setelan.
 4. Panel, dokumentasi dua bahasa, dan CHANGELOG.
 
-## Yang perlu diputuskan Kang Ari
+## Keputusan atas pertanyaan awal
 
-1. **Alamat:** domain terpisah untuk DBX (disarankan), atau path di domain panel dengan risiko di bagian 4?
-2. **Tampilan:** tab baru (disarankan), atau iframe di dalam halaman panel?
-3. **Riwayat dan SQL tersimpan** hilang saat DBX berhenti. Cukup untuk fase 1?
-4. **Batas 3 instance** bersamaan dan tidak dihitung ke kuota pengguna. Cocok?
-5. **Nama database pengguna lain** disembunyikan dari tampilan, tetapi tetap bisa dibaca lewat SQL. Diterima?
+1. **Alamat: masih terbuka.** Domain kedua per server ditolak. Usulan pengganti: menumpang di domain hosting, dan path di domain panel bila server tidak punya domain hosting (bagian 4).
+2. **Tampilan:** tab baru.
+3. **Riwayat dan SQL tersimpan:** hilang saat DBX berhenti, demi keamanan.
+4. **Instance:** satu DBX per pengguna, berisi semua databasenya; batas 3 yang menyala bersamaan tetap dan tidak dihitung ke kuota.
+5. **Database pengguna lain:** tidak bisa diakses. Namanya disembunyikan dari tampilan, walau PostgreSQL tetap memperlihatkannya lewat SQL.
