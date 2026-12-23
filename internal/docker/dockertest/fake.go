@@ -241,6 +241,14 @@ func (f *Fake) EnsureNetwork(_ context.Context, name, subnet string) error {
 	return f.EnsureNetworkErr
 }
 
+// EnsureInternalNetwork records "internal network <name> <subnet>".
+func (f *Fake) EnsureInternalNetwork(_ context.Context, name, subnet string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("internal network %s %s", name, subnet)
+	return f.EnsureNetworkErr
+}
+
 func (f *Fake) RemoveNetwork(_ context.Context, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

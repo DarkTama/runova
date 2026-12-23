@@ -303,6 +303,15 @@ func (c *Client) RemoveImage(ctx context.Context, ref string) error {
 }
 
 func (c *Client) EnsureNetwork(ctx context.Context, name, subnet string) error {
+	return c.ensureNetwork(ctx, name, subnet, false)
+}
+
+// EnsureInternalNetwork is EnsureNetwork for containers that must not reach the internet.
+func (c *Client) EnsureInternalNetwork(ctx context.Context, name, subnet string) error {
+	return c.ensureNetwork(ctx, name, subnet, true)
+}
+
+func (c *Client) ensureNetwork(ctx context.Context, name, subnet string, internal bool) error {
 	err := c.call(ctx, http.MethodGet, "/networks/"+url.PathEscape(name), nil, nil, nil)
 	if err == nil {
 		return nil
@@ -315,6 +324,9 @@ func (c *Client) EnsureNetwork(ctx context.Context, name, subnet string) error {
 		"Driver": "bridge",
 		"Labels": map[string]string{"runova": "1"},
 		"IPAM":   map[string]any{"Config": []map[string]string{{"Subnet": subnet}}},
+	}
+	if internal {
+		body["Internal"] = true
 	}
 	err = c.call(ctx, http.MethodPost, "/networks/create", nil, body, nil)
 	if e, ok := errors.AsType[*Error](err); ok && e.Status == http.StatusConflict {
@@ -423,7 +435,11 @@ func (c *Client) CreateContainer(ctx context.Context, name string, spec Containe
 	cfg["HostConfig"] = host
 	if spec.Network != "" {
 		host["NetworkMode"] = spec.Network
-		cfg["NetworkingConfig"] = map[string]any{"EndpointsConfig": map[string]struct{}{spec.Network: {}}}
+		endpoint := map[string]any{}
+		if spec.IP != "" {
+			endpoint["IPAMConfig"] = map[string]string{"IPv4Address": spec.IP}
+		}
+		cfg["NetworkingConfig"] = map[string]any{"EndpointsConfig": map[string]any{spec.Network: endpoint}}
 	}
 
 	var out struct{ Id string }

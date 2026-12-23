@@ -37,6 +37,8 @@ type Engine interface {
 	// RemoveImage deletes ref without force; an image still in use stays.
 	RemoveImage(ctx context.Context, ref string) error
 	EnsureNetwork(ctx context.Context, name, subnet string) error
+	// EnsureInternalNetwork is EnsureNetwork without a route to the outside.
+	EnsureInternalNetwork(ctx context.Context, name, subnet string) error
 	RemoveNetwork(ctx context.Context, name string) error
 	CreateContainer(ctx context.Context, name string, spec ContainerSpec) (id string, err error)
 	StartContainer(ctx context.Context, id string) error
@@ -64,6 +66,7 @@ type ContainerSpec struct {
 	Labels       map[string]string
 	WorkingDir   string
 	Network      string
+	IP           string // fixed address in Network; empty lets the Engine choose
 	InternalPort int
 	HostPort     int
 	Binds        []string

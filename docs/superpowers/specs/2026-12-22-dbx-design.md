@@ -129,7 +129,7 @@ Keberatan atas domain terpisah: setiap server jadi butuh dua domain. B menjawabn
 
 - **Data di tmpfs** (diputuskan, demi keamanan): password tidak pernah ditulis ke disk, tidak ada kuota disk atau backup baru, dan tidak ada yang perlu dibersihkan. Akibatnya riwayat dan SQL tersimpan hilang saat instance berhenti; panel mengatakannya di dekat tombol.
 - **Ekspor dan impor sampai sekitar 60 MB.** Berkas ekspor ditulis ke `/app/data` lalu dibaca utuh ke RAM saat diunduh, jadi tanpa batas ini satu ekspor besar mematikan DBX. Untuk data yang lebih besar, panel mengarahkan ke ekspor dan restore Runova yang sudah ada.
-- **Jaringan internal per instance** `runova-dbx-<user id>`, tanpa internet. `EnsureNetwork` sekarang belum bisa membuat jaringan `Internal`, jadi perlu parameter baru. `NetIndex` berhenti di 254, sehingga `172.30.255.0/24` bebas; tiap slot memakai satu `/28` di dalamnya dan sudah tercakup `pg_hba`.
+- **Jaringan internal per slot** `runova-dbx-<slot>`, tanpa internet, dengan subnet tetap dan hanya berisi satu container. Jaringannya tidak dihapus saat instance berhenti. `NetIndex` berhenti di 254, sehingga `172.30.255.0/24` bebas; tiap slot memakai satu `/28` di dalamnya dan sudah tercakup `pg_hba`.
 - PostgreSQL dijangkau lewat gateway jaringan itu sendiri. `host.docker.internal` milik app menunjuk gateway bridge bawaan, yang tidak punya rute dari jaringan internal.
 - Port host lain yang mendengarkan di semua alamat (SSH, 80, 443) tetap terjangkau lewat gateway, sama seperti dari container app.
 
