@@ -1,6 +1,6 @@
 # Buka database di DBX — desain
 
-Tanggal: 2026-12-22. Status: arah disetujui Kang Ari (DBX web di-host sendiri, dibuka dari panel lewat `/dbx/<kode>`, akses dibatasi per pengguna). Diperbarui 2026-12-23 dengan jawaban atas lima pertanyaan awal; yang masih terbuka hanya alamat DBX (bagian 4). Bagian bertanda *(usulan)* adalah pilihan penulis yang belum dikonfirmasi.
+Tanggal: 2026-12-22. Status: arah disetujui Kang Ari (DBX web di-host sendiri, dibuka dari panel lewat `/dbx/<kode>`, akses dibatasi per pengguna). Diperbarui 2026-12-23 dengan jawaban atas kelima pertanyaan awal. Bagian bertanda *(usulan)* adalah pilihan penulis yang belum dikonfirmasi.
 
 ## Tujuan
 
@@ -104,9 +104,9 @@ Ini risiko terbesar desain ini. `panel.domain/dbx/…` satu origin dengan panel.
 | A. Path yang sama (`panel.domain/dbx/<kode>`) + CSP | Mempersulit, bukan batas pasti | Tidak ada |
 | B. Host sendiri di domain hosting (`dbx.<domain hosting>`) | Origin berbeda: browser melarang skrip DBX membaca jawaban API panel, dan panel menolak perubahan data darinya | Satu route dan sertifikat Caddy, dan tiket sekali pakai |
 
-Keberatan atas domain terpisah: setiap server jadi butuh dua domain. B menjawabnya dengan memakai **domain hosting** yang sudah didaftarkan admin untuk alamat app. Record wildcard-nya sudah mencakup `dbx.<domain hosting>`, jadi tidak ada domain atau record DNS baru.
+Keberatan atas domain terpisah: setiap server jadi butuh dua domain. B menjawabnya dengan memakai **domain hosting** yang sudah didaftarkan admin untuk alamat app. Record wildcard-nya sudah mencakup `dbx.<domain hosting>`, jadi tidak ada domain atau record DNS baru. DBX tidak memakai subdomain dari domain panel: `dbx.runova.prodak.id` tidak tercakup record mana pun dan harus dibuat manual. Bila subdomain di domain hosting diarahkan satu per satu (misalnya Cloudflare Tunnel tanpa rute wildcard), nama `dbx` perlu ditambahkan sekali.
 
-*(usulan, menunggu konfirmasi)* **B otomatis bila server punya domain hosting yang aktif; bila tidak, A** dengan peringatan risikonya di setelan. Alasannya: Runova memegang Docker di seluruh server, jadi satu celah di aplikasi pihak ketiga yang sering berubah sebaiknya tidak cukup untuk mengambil alih panel.
+**B bila server punya domain hosting yang aktif** (disetujui Kang Ari); bila tidak, A *(usulan)* dengan peringatan risikonya di setelan. Alasannya: Runova memegang Docker di seluruh server, jadi satu celah di aplikasi pihak ketiga yang sering berubah sebaiknya tidak cukup untuk mengambil alih panel.
 
 - **B:** `POST /api/dbx` mengembalikan `https://<dbx_domain>/open?t=<tiket>`. Tiket acak, sekali pakai, berlaku 30 detik, terikat ke sesi Runova pengguna. Host DBX menukarnya dengan cookie khusus `__Host-runova_dbx` (HttpOnly, Secure, `SameSite=Strict`) lalu mengalihkan ke `/dbx/<kode>/`. Awalan `__Host-` perlu karena app pengguna berada di domain hosting yang sama dan bisa memasang cookie untuk domain induknya. Cookie itu tidak diterima API panel, dan mati bersama sesi Runova-nya. Host DBX hanya melayani `/open` dan `/dbx/…`, dan domain panel tidak melayani `/dbx/…`; pemisahannya berdasarkan `Host` di Runova.
 - **Nama `dbx`** ditambahkan ke label cadangan domain hosting. Bila sudah dipakai sebuah app, admin memilih label lain. Mematikan atau menghapus domain hosting yang dipakai DBX ditolak sampai DBX dipindah atau dimatikan.
@@ -181,7 +181,7 @@ Keberatan atas domain terpisah: setiap server jadi butuh dua domain. B menjawabn
 
 ## Keputusan atas pertanyaan awal
 
-1. **Alamat: masih terbuka.** Domain kedua per server ditolak. Usulan pengganti: menumpang di domain hosting, dan path di domain panel bila server tidak punya domain hosting (bagian 4).
+1. **Alamat:** menumpang di domain hosting yang terdaftar, misalnya `dbx.porto.devkriyanesia.my.id`. Path di domain panel hanya untuk server tanpa domain hosting (bagian 4).
 2. **Tampilan:** tab baru.
 3. **Riwayat dan SQL tersimpan:** hilang saat DBX berhenti, demi keamanan.
 4. **Instance:** satu DBX per pengguna, berisi semua databasenya; batas 3 yang menyala bersamaan tetap dan tidak dihitung ke kuota.
