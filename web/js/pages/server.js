@@ -38,6 +38,7 @@ function service(ic, name, ok, detail, errText) {
 export async function renderServer(root) {
   let st = null;
   let upd = null;
+  let dbx = null;
   let settings = await api.get("/api/settings");
   const hosting = hostingCard();
   const view = h("div", { class: "pb srv" });
@@ -257,7 +258,77 @@ export async function renderServer(root) {
       ),
       card("Yang boleh dijalankan", "Matikan untuk melarang deploy baru dengan runtime itu. Image Docker mati sampai dinyalakan di sini.", runtimes, null, { class: "card rtcard" }),
       imageCard(),
+      dbxCard(),
     ];
+  }
+
+  // Fails while Docker is down, which this page has to show.
+  async function loadDBX() {
+    dbx = await api.get("/api/dbx").catch(() => null);
+  }
+
+  function dbxState() {
+    if (!settings.dbx_enabled) return h("span", { class: "chip" }, "Mati");
+    if (!dbx) return h("span", { class: "chip err" }, "Tidak diketahui");
+    if (dbx.ready) return h("span", { class: "chip ok" }, "Siap");
+    if (dbx.pull.error) return h("span", { class: "chip err" }, "Gagal");
+    return h("span", { class: "chip" }, "Mengunduh…");
+  }
+
+  // DBX: where it opens and whether it may. Without a hosting domain it can only sit on the panel's own address.
+  function dbxCard() {
+    const hosts = hosting.enabled();
+    const domain = h("input", { class: "f mono", id: "dbx-domain", "aria-label": "Alamat DBX", spellcheck: "false", value: settings.dbx_domain || (hosts[0] ? `dbx.${hosts[0]}` : ""), disabled: !hosts.length && !settings.dbx_domain });
+    const patch = (on) => ({ dbx_enabled: on, dbx_domain: on ? domain.value.trim().toLowerCase() : "" });
+    const sw = h("button", { class: "sw", id: "dbx-sw", type: "button", role: "switch", "aria-checked": String(settings.dbx_enabled), "aria-label": "Buka database di DBX" });
+    sw.addEventListener("click", () => {
+      const on = !settings.dbx_enabled;
+      act(sw, async () => {
+        await save(null, patch(on), on ? "DBX dinyalakan" : "DBX dimatikan");
+        await watchDBX();
+      });
+    });
+    const saveDomain = h("button", { class: "btn dark", type: "button" }, dbx?.pull.error ? "Coba lagi" : "Simpan alamat");
+    saveDomain.addEventListener("click", () => act(saveDomain, async () => {
+      await save(null, patch(true), "Setelan DBX disimpan");
+      await watchDBX();
+    }));
+    const p = dbx?.pull;
+    const loading = settings.dbx_enabled && dbx && !dbx.ready;
+    const onPanel = !settings.dbx_domain && (settings.dbx_enabled || !hosts.length);
+    const body = [
+      h("div", { class: "setting" }, h("div", {}, h("b", {}, "Buka database di DBX"), h("div", { class: "d" }, "Saat dinyalakan, server mengunduh image DBX (sekitar 430 MB). Paling banyak 3 pengguna bersamaan, masing-masing 256 MB RAM di luar kuota.")), h("div", { class: "ctl" }, sw)),
+      loading && p.active ? h("div", { class: "fld", id: "dbx-pull" }, h("label", {}, p.total ? `Mengunduh image: ${size(p.done / MB)} dari ${size(p.total / MB)}` : "Mengunduh image…"), bar(pct(p.done, p.total))) : null,
+      loading && p.error ? h("div", { class: "gnote", id: "dbx-error" }, icon("triangle-alert"), h("span", {}, p.error)) : null,
+      field("Alamat DBX", domain, hosts.length || settings.dbx_domain ? "Satu nama di bawah domain hosting yang aktif. Mengganti alamat menutup DBX yang sedang dipakai." : "Daftarkan domain hosting dulu supaya DBX mendapat alamat sendiri."),
+      onPanel ? h("div", { class: "gnote", id: "dbx-risk" }, icon("triangle-alert"), h("span", {}, "Tanpa domain hosting, DBX dibuka di alamat panel ini juga. Celah keamanan di DBX bisa ikut membahayakan panel; pakai domain hosting bila memungkinkan.")) : null,
+    ];
+    return h("section", { class: "card", id: "dbxcard" }, h("header", {}, h("div", {}, h("h3", {}, "DBX"), h("p", {}, "Klien database di browser. Tiap pengguna hanya melihat databasenya sendiri.")), h("div", { class: "r" }, dbxState())), h("div", { class: "bd" }, body), settings.dbx_enabled ? h("footer", {}, saveDomain) : null);
+  }
+
+  // Follows the image download more closely than the page's own polling does.
+  let watching = false;
+  async function watchDBX() {
+    dbx = await api.get("/api/dbx");
+    paintDBX();
+    if (watching) return;
+    watching = true;
+    try {
+      while (view.isConnected && settings.dbx_enabled && !dbx.ready && !dbx.pull.error) {
+        await new Promise((r) => setTimeout(r, 1500));
+        dbx = await api.get("/api/dbx");
+        paintDBX();
+      }
+    } catch {
+      // the page's polling picks it up again
+    } finally {
+      watching = false;
+    }
+  }
+
+  function paintDBX() {
+    const old = view.querySelector("#dbxcard");
+    if (old && !(old.contains(document.activeElement) && document.activeElement.matches("input"))) old.replaceWith(dbxCard());
   }
 
   // Image deploys: the allowlist is the server owner's decision and only changes from the command line.
@@ -291,7 +362,7 @@ export async function renderServer(root) {
   }
 
   async function refreshStatus() {
-    [st] = await Promise.all([api.get("/api/server"), hosting.reload(), loadUpdate()]);
+    [st] = await Promise.all([api.get("/api/server"), hosting.reload(), loadUpdate(), loadDBX()]);
     sub.textContent = `${st.host.hostname} · ${st.host.os} · ${st.host.arch}`;
     const focus = document.activeElement;
     if (view.contains(focus) && focus.matches("input,textarea,select")) {

@@ -19,6 +19,7 @@ import (
 	"runova/internal/caddy"
 	"runova/internal/config"
 	"runova/internal/dbs"
+	"runova/internal/dbx"
 	"runova/internal/secret"
 	"runova/internal/store"
 	"runova/web"
@@ -179,6 +180,21 @@ func serve(cfg config.Config, stderr io.Writer) int {
 	go svc.WatchDisk(ctx)
 	go cleanupLoop(ctx, st, svc, cfg.DataDir)
 	go dbSvc.RunSchedule(ctx)
+	dbxSvc := &dbx.Service{Engine: engine, DBs: dbSvc}
+	if cfg.FakeBackends {
+		if dbxSvc.Address, err = fakeDBX(ctx); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	}
+	// Containers of an earlier process are useless: their passwords were in its memory.
+	if err := dbxSvc.Clean(ctx); err != nil {
+		log.Error("remove old dbx containers", "err", err)
+	}
+	if v, err := st.Settings(ctx); err == nil && v.DBXEnabled {
+		go dbxSvc.Prepare(ctx) // a Runova update may pin a new DBX
+	}
+	go dbxSvc.Run(ctx)
 	updates := newUpdateChecker(cfg, st)
 	go updates.Run(ctx)
 
@@ -189,7 +205,7 @@ func serve(cfg config.Config, stderr io.Writer) int {
 			Store: st, Now: time.Now, DataDir: cfg.DataDir, Apps: svc, DBs: dbSvc, Context: ctx, Deploys: &deploys,
 			Static: web.FS,
 			Health: api.Health{Docker: dockerCheck, Caddy: caddyCheck, Postgres: postgresCheck(dbSvc)},
-			Update: updates,
+			Update: updates, DBX: dbxSvc,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -211,6 +227,11 @@ func serve(cfg config.Config, stderr io.Writer) int {
 	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Error("shutdown", "err", err)
 		code = 1
+	}
+	dbxCtx, cancelDBX := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelDBX()
+	if err := dbxSvc.StopAll(dbxCtx); err != nil {
+		log.Error("stop dbx", "err", err)
 	}
 	// ctx is canceled, so running deploys fail fast; give them time to remove
 	// the containers they created and record the failure.

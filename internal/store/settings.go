@@ -51,6 +51,11 @@ type Settings struct {
 	ImagesAllowlist []string `json:"images_allowlist"`
 	// ImageMaxMB caps the size of a deployed image.
 	ImageMaxMB int `json:"image_max_mb"`
+	// DBXEnabled lets users open their databases in DBX. DBXDomain is the host
+	// name it gets under a hosting domain; empty means below the panel's own
+	// address. A disabled DBX has no domain.
+	DBXEnabled bool   `json:"dbx_enabled"`
+	DBXDomain  string `json:"dbx_domain"`
 }
 
 func defaultSettings() Settings {
@@ -103,6 +108,19 @@ func (s Settings) Validate() error {
 		}
 		if host != s.PanelDomain {
 			return errors.New("Domain panel harus huruf kecil tanpa titik di akhir")
+		}
+	}
+	if s.DBXDomain != "" {
+		host, err := caddy.ValidateDomain(s.DBXDomain)
+		switch {
+		case err != nil:
+			return fmt.Errorf("alamat DBX: %w", err)
+		case host != s.DBXDomain:
+			return errors.New("Alamat DBX harus huruf kecil tanpa titik di akhir")
+		case !s.DBXEnabled:
+			return errors.New("Alamat DBX hanya berlaku saat DBX menyala")
+		case host == s.PanelDomain:
+			return errors.New("Alamat DBX tidak boleh sama dengan domain panel")
 		}
 	}
 	if s.PanelPort != 0 {

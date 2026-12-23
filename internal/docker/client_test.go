@@ -291,6 +291,35 @@ func TestEnsureNetwork(t *testing.T) {
 	}
 }
 
+func TestInternalNetworkAndFixedIP(t *testing.T) {
+	bodies := map[string]string{}
+	c := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			w.WriteHeader(404)
+			return
+		}
+		raw, _ := io.ReadAll(r.Body)
+		bodies[r.URL.Path] = string(raw)
+		w.WriteHeader(201)
+		io.WriteString(w, `{"Id":"x"}`)
+	}))
+	if err := c.EnsureInternalNetwork(context.Background(), "runova-dbx-1", "172.30.255.16/28"); err != nil {
+		t.Fatal(err)
+	}
+	if b := bodies["/v1.44/networks/create"]; !strings.Contains(b, `"Internal":true`) {
+		t.Errorf("network body = %s", b)
+	}
+	_, err := c.CreateContainer(context.Background(), "x", ContainerSpec{
+		Image: "i", User: "100001:100001", MemoryBytes: 1, ReadOnly: true, Network: "runova-dbx-1", IP: "172.30.255.18",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := bodies["/v1.44/containers/create"]; !strings.Contains(b, `"EndpointsConfig":{"runova-dbx-1":{"IPAMConfig":{"IPv4Address":"172.30.255.18"}}}`) {
+		t.Errorf("container body = %s", b)
+	}
+}
+
 func TestRemoveNetwork(t *testing.T) {
 	var deleted []string
 	c := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
