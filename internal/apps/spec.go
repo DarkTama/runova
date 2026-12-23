@@ -64,6 +64,7 @@ func (s *Service) ContainerSpec(app store.App, user store.User, d store.Deployme
 		cmd = append([]string{"java"}, strings.Fields(d.JVMOpts)...)
 		cmd = append(cmd, "-jar", file)
 	}
+	cmd = append(cmd, d.StartCmd...) // the program's own arguments; an image app is handled below
 
 	fromDB := make(map[string]bool, len(dbEnv))
 	for _, kv := range dbEnv {

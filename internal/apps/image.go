@@ -82,7 +82,7 @@ func imageReport(ref imageref.Ref, digest string, cfg docker.ImageConfig) artifa
 	return r
 }
 
-// SplitCommand splits a start command into words: spaces separate, single or
+// SplitCommand splits a start command or program arguments into words: spaces separate, single or
 // double quotes group, nothing is expanded.
 func SplitCommand(s string) ([]string, error) {
 	var out []string
@@ -110,7 +110,7 @@ func SplitCommand(s string) ([]string, error) {
 		}
 	}
 	if quote != 0 {
-		return nil, errors.New("Perintah start punya tanda kutip yang tidak tertutup")
+		return nil, errors.New("Ada tanda kutip yang tidak tertutup di parameter atau perintah start")
 	}
 	if in {
 		out = append(out, cur.String())
@@ -170,7 +170,8 @@ func checkImageAllowed(settings store.Settings, rawRef string) error {
 	return checkImageAllowlist(settings, ref)
 }
 
-// parseStartCmd turns the one-line start command into argv; empty means the image's own.
+// parseStartCmd turns the one line the user typed into argv: an image app's
+// start command (empty means the image's own) or another app's arguments.
 func parseStartCmd(raw string) ([]string, error) {
 	cmd, err := SplitCommand(raw)
 	if err != nil {
