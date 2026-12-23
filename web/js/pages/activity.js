@@ -49,6 +49,7 @@ const ACTIONS = {
   "db.table_drop": ["trash-2", "Tabel dihapus", (a) => `Tabel ${a.detail || ""} dihapus`.replace("  ", " ")],
   "db.restore_upload": ["upload", "Restore dari file", () => "Database di-restore dari file"],
   "db.export": ["arrow-down-to-line", "Export", (a) => `Database diekspor${a.detail ? ` (${a.detail})` : ""}`],
+  "db.dbx": ["external-link", "DBX dibuka", () => "Database dibuka di DBX"],
   "file.upload": ["upload", "File diunggah", (a) => `File ${a.detail || ""} diunggah ke workspace`.replace("  ", " ")],
   "file.delete": ["trash-2", "File dihapus", (a) => `${a.detail || "File"} dihapus dari workspace`],
   "file.rename": ["pencil", "File dipindah", (a) => (a.detail ? `${a.detail.replace(" → ", " dipindah ke ")}` : "File dipindah atau diganti namanya")],

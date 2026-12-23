@@ -1,6 +1,6 @@
 # Buka database di DBX — desain
 
-Tanggal: 2026-12-22. Status: arah disetujui Kang Ari (DBX web di-host sendiri, dibuka dari panel lewat `/dbx/<kode>`, akses dibatasi per pengguna). Diperbarui 2026-12-23 dengan jawaban atas kelima pertanyaan awal. Bagian bertanda *(usulan)* adalah pilihan penulis yang belum dikonfirmasi.
+Tanggal: 2026-12-22. Status: arah disetujui Kang Ari (DBX web di-host sendiri, dibuka dari panel lewat `/dbx/<kode>`, akses dibatasi per pengguna). Diperbarui 2026-12-23 dengan jawaban atas kelima pertanyaan awal, dan disesuaikan dengan kode tahap 2–4. Bagian bertanda *(usulan)* adalah pilihan penulis yang belum dikonfirmasi.
 
 ## Tujuan
 
@@ -90,8 +90,8 @@ panel membuka url di tab baru (noopener)
 Handler `/dbx/{kode}/` di Runova memakai `httputil.ReverseProxy` bawaan Go ke IP container; tidak ada port host. Caddy hanya perlu route baru bila DBX memakai host sendiri (bagian 4).
 
 - **Cookie dari browser dibuang semua**, diganti sesi `dbx_session` yang dipegang Runova. `Set-Cookie` dari DBX tidak diteruskan. `Authorization` ikut dibuang.
-- Password DBX acak per container, hanya di memori. Bila DBX menjawab 401, Runova login ulang satu kali.
-- Aturan `sameOrigin` tetap berlaku untuk permintaan yang mengubah data; WebSocket juga wajib ber-`Origin` host panel.
+- Password DBX acak per container, hanya di memori. Runova tidak login ulang di tengah jalan: DBX hanya kehilangan sesinya bila container-nya mulai ulang, dan saat itu koneksinya ikut hilang. Menekan **Buka di DBX** lagi memulihkan keduanya.
+- Aturan `sameOrigin` tetap berlaku untuk permintaan yang mengubah data; permintaan `Upgrade` ditolak, karena satu-satunya WebSocket DBX adalah untuk Redis.
 - **Semua jalur memakai daftar izin**, bukan daftar larangan, karena DBX sering menambah fitur. Di luar `/api/` hanya GET dan HEAD untuk berkas statis yang diteruskan; `/mcp` berada di luar `/api/` dan ditutup. Yang dibutuhkan PostgreSQL (koneksi, skema, query, ekspor, impor, riwayat, setelan tampilan) dibuka; selain itu 403. Yang pasti ditutup: login/setup/logout/ganti password, plugin, agent dan driver JDBC, AI, MCP, cloud sync, SSH dan tunnel, backup terjadwal, cek pembaruan. Daftar persisnya disusun dari rute versi yang dikunci dan dijaga tes.
 - Batas unggah adalah yang terkecil dari `upload_limit_mb` dan 60 MB, ditolak di proxy: DBX menampung seluruh unggahan di RAM.
 
@@ -108,7 +108,7 @@ Keberatan atas domain terpisah: setiap server jadi butuh dua domain. B menjawabn
 
 **B bila server punya domain hosting yang aktif** (disetujui Kang Ari); bila tidak, A *(usulan)* dengan peringatan risikonya di setelan. Alasannya: Runova memegang Docker di seluruh server, jadi satu celah di aplikasi pihak ketiga yang sering berubah sebaiknya tidak cukup untuk mengambil alih panel.
 
-- **B:** `POST /api/dbx` mengembalikan `https://<dbx_domain>/open?t=<tiket>`. Tiket acak, sekali pakai, berlaku 30 detik, terikat ke sesi Runova pengguna. Host DBX menukarnya dengan cookie khusus `__Host-runova_dbx` (HttpOnly, Secure, `SameSite=Strict`) lalu mengalihkan ke `/dbx/<kode>/`. Awalan `__Host-` perlu karena app pengguna berada di domain hosting yang sama dan bisa memasang cookie untuk domain induknya. Cookie itu tidak diterima API panel, dan mati bersama sesi Runova-nya. Host DBX hanya melayani `/open` dan `/dbx/…`, dan domain panel tidak melayani `/dbx/…`; pemisahannya berdasarkan `Host` di Runova.
+- **B:** `POST /api/dbx` mengembalikan `https://<dbx_domain>/open?t=<tiket>`. Tiket acak, sekali pakai, berlaku 30 detik, terikat ke sesi Runova pengguna. Host DBX menukarnya dengan cookie khusus `__Host-runova_dbx` (HttpOnly, Secure, `SameSite=Strict`) lalu membuka `/dbx/<kode>/` lewat halaman kecil dengan `meta refresh`, bukan redirect: setelah redirect browser masih menganggap panel sebagai asal navigasi dan menahan cookie `Strict` bila kedua domain beda situs. Awalan `__Host-` perlu karena app pengguna berada di domain hosting yang sama dan bisa memasang cookie untuk domain induknya. Cookie itu tidak diterima API panel, dan mati bersama sesi Runova-nya. Host DBX hanya melayani `/open` dan `/dbx/…`, dan domain panel tidak melayani `/dbx/…`; pemisahannya berdasarkan `Host` di Runova.
 - **Nama `dbx`** ditambahkan ke label cadangan domain hosting. Bila sudah dipakai sebuah app, admin memilih label lain. Mematikan atau menghapus domain hosting yang dipakai DBX ditolak sampai DBX dipindah atau dimatikan.
 - **A:** `POST /api/dbx` mengembalikan `/dbx/<kode>/` di alamat panel, dijaga sesi panel biasa, tanpa tiket.
 - **Yang menjaga panel di B:** host panel dan DBX bisa satu *site* (misalnya sama-sama di bawah `prodak.id`), jadi `SameSite` tidak bisa diandalkan dan cookie panel tetap terkirim. Penjaganya adalah aturan baca lintas origin di browser, pemeriksaan `Origin` di `sameOrigin`, kewajiban `application/json` di `decode`, dan `OriginPatterns` WebSocket. `sameOrigin` meloloskan permintaan tanpa header `Origin`; tes harus membuktikan browser selalu mengirimnya untuk permintaan dari host DBX, dan tidak ada endpoint GET yang mengubah data, karena GET lintas origin tetap sampai membawa cookie panel.
