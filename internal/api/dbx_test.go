@@ -288,18 +288,23 @@ func TestDBXUploadLimit(t *testing.T) {
 	}
 	base := e.open()
 	big := strings.Repeat("x", 1<<20+1)
-	if status, _, _ := e.at("POST", "p", base+"api/import/preview", panelCookie(e, e.budi), big); status != 413 {
-		t.Errorf("announced size: %d", status)
-	}
-	req, _ := http.NewRequest("POST", e.srv.URL+base+"api/import/preview", io.MultiReader(strings.NewReader(big))) // no Content-Length
-	req.Header.Set("Cookie", panelCookie(e, e.budi))
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if res.StatusCode != 413 {
-		t.Errorf("streamed: %d", res.StatusCode)
+	for name, body := range map[string]io.Reader{
+		"announced": strings.NewReader(big),
+		"streamed":  io.MultiReader(strings.NewReader(big)), // no Content-Length
+	} {
+		req, _ := http.NewRequest("POST", e.srv.URL+base+"api/import/preview", body)
+		req.Header.Set("Cookie", panelCookie(e, e.budi))
+		if name == "announced" {
+			req.Header.Set("Expect", "100-continue") // refused unread: sending the body would race with the answer
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 413 {
+			t.Errorf("%s: %d", name, res.StatusCode)
+		}
 	}
 }
 
