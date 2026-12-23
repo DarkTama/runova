@@ -580,8 +580,8 @@ func TestMigration0007KeepsVersion6DataAndAddsImageColumns(t *testing.T) {
 	if err := runMigrate(t, db, embeddedMigrations(), path); err != nil {
 		t.Fatal(err)
 	}
-	if v := version(t, db); v != 7 {
-		t.Fatalf("user_version = %d, want 7", v)
+	if v := version(t, db); v < 7 {
+		t.Fatalf("user_version = %d, want at least 7", v)
 	}
 	if n := count(t, db, `SELECT count(*) FROM deployments WHERE file_name = 'b.jar' AND sha256 = 'ab' AND image_ref = '' AND image_digest = '' AND start_cmd = ''`); n != 1 {
 		t.Fatal("deployment row changed by the migration")

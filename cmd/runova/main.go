@@ -21,6 +21,7 @@ import (
 	"runova/internal/dbs"
 	"runova/internal/secret"
 	"runova/internal/store"
+	"runova/internal/telegram"
 	"runova/web"
 )
 
@@ -179,6 +180,8 @@ func serve(cfg config.Config, stderr io.Writer) int {
 	go svc.WatchDisk(ctx)
 	go cleanupLoop(ctx, st, svc, cfg.DataDir)
 	go dbSvc.RunSchedule(ctx)
+	tg := &telegram.Service{Store: st, Box: box, API: cfg.TelegramAPI}
+	go tg.Run(ctx)
 	updates := newUpdateChecker(cfg, st)
 	go updates.Run(ctx)
 
@@ -189,7 +192,7 @@ func serve(cfg config.Config, stderr io.Writer) int {
 			Store: st, Now: time.Now, DataDir: cfg.DataDir, Apps: svc, DBs: dbSvc, Context: ctx, Deploys: &deploys,
 			Static: web.FS,
 			Health: api.Health{Docker: dockerCheck, Caddy: caddyCheck, Postgres: postgresCheck(dbSvc)},
-			Update: updates,
+			Update: updates, Telegram: tg,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

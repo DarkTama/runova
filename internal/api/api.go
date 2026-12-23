@@ -20,6 +20,7 @@ import (
 	"runova/internal/auth"
 	"runova/internal/dbs"
 	"runova/internal/store"
+	"runova/internal/telegram"
 	"runova/internal/update"
 )
 
@@ -44,6 +45,8 @@ type Config struct {
 	Health Health
 	// Update serves GET /api/update; without it the endpoint is not registered.
 	Update *update.Checker
+	// Telegram serves the /api/telegram endpoints; without it they are not registered.
+	Telegram *telegram.Service
 }
 
 type server struct {
@@ -61,6 +64,7 @@ type server struct {
 	stats    statsCache
 	health   Health
 	update   *update.Checker
+	telegram *telegram.Service
 	inspects sync.Map // user ID → *inspectState of the image check in flight
 	views    sync.Map // "actor/app" → time.Time of the last recorded admin log view
 }
@@ -79,6 +83,7 @@ func New(cfg Config) http.Handler {
 		idle:     cfg.TerminalIdle,
 		health:   cfg.Health,
 		update:   cfg.Update,
+		telegram: cfg.Telegram,
 		sessions: &auth.Sessions{Store: cfg.Store, Now: cfg.Now},
 		throttle: &auth.Throttle{Store: cfg.Store, Now: cfg.Now},
 	}
@@ -130,6 +135,9 @@ func New(cfg Config) http.Handler {
 	}
 	if s.apps != nil {
 		s.hostingRoutes(mux, user, admin)
+	}
+	if s.telegram != nil {
+		s.telegramRoutes(mux, user, admin)
 	}
 	if s.dbs != nil {
 		s.dbRoutes(mux, user, admin)

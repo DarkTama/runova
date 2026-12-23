@@ -3,6 +3,7 @@ import { h, icon, fmtMB, fmtNum, fmtSize, fmtTime, pct, bar, clear, poll, fill }
 import { act } from "/assets/js/components/act.js";
 import { dialog } from "/assets/js/components/dialog.js";
 import { hostingCard } from "/assets/js/components/hostingcard.js";
+import { telegramCard } from "/assets/js/pages/telegram.js";
 import { quotaForm } from "/assets/js/components/quotaform.js";
 import { RUNTIMES } from "/assets/js/kinds.js";
 import { toast } from "/assets/js/toast.js";
@@ -40,6 +41,7 @@ export async function renderServer(root) {
   let upd = null;
   let settings = await api.get("/api/settings");
   const hosting = hostingCard();
+  const telegram = telegramCard();
   const view = h("div", { class: "pb srv" });
   const sub = h("p", {}, "Memuat…");
   root.append(h("section", {}, h("div", { class: "ph" }, h("div", {}, h("h1", {}, "Server"), sub)), view));
@@ -287,11 +289,11 @@ export async function renderServer(root) {
 
   function paint() {
     if (!st) return;
-    fill(view, ...paintStatus(), hosting.node, ...settingsCards());
+    fill(view, ...paintStatus(), hosting.node, ...settingsCards(), telegram.node);
   }
 
   async function refreshStatus() {
-    [st] = await Promise.all([api.get("/api/server"), hosting.reload(), loadUpdate()]);
+    [st] = await Promise.all([api.get("/api/server"), hosting.reload(), telegram.reload(), loadUpdate()]);
     sub.textContent = `${st.host.hostname} · ${st.host.os} · ${st.host.arch}`;
     const focus = document.activeElement;
     if (view.contains(focus) && focus.matches("input,textarea,select")) {
